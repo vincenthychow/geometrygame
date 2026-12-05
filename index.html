@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Geometry Seal — Form 1 Mathematics Adventure</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="canvas-wrap"></div>
+
+      <!-- IN-GAME HUD -->
+      <div id="hud" class="hidden">
+        <!-- Top Word Bar -->
+        <div id="top-bar">
+          <div id="stage-badge">
+            <span id="world-pill">World 1 · Sky-Temple</span>
+            <span id="stage-num">Stage 1.1</span>
+          </div>
+          <div id="word-bar-wrap">
+            <div id="word-slots"></div>
+          </div>
+          <div id="top-actions">
+            <button id="btn-menu" class="hud-btn secondary" title="Stage Select (Esc)">Stages</button>
+          </div>
+        </div>
+
+        <!-- Top-Right Seal Diagram Card (Always visible so student can read the figure!) -->
+        <div id="seal-card">
+          <div class="seal-card-header">
+            <span id="seal-status-text">SEAL CRACKED</span>
+            <span id="seal-progress-text">0%</span>
+          </div>
+          <div id="seal-figure-frame">
+            <img id="seal-figure-img" src="" alt="Geometry figure" />
+          </div>
+          <div class="seal-meter-track">
+            <div id="seal-meter-fill"></div>
+          </div>
+        </div>
+
+        <!-- Top-Left Player HP & Enemy Strength -->
+        <div id="status-panel">
+          <div class="stat-row">
+            <span class="stat-label">HP</span>
+            <div class="hp-track">
+              <div id="hp-fill"></div>
+            </div>
+            <span id="hp-text">100 / 100</span>
+          </div>
+          <div class="stat-row enemy-row">
+            <span class="stat-label">ENEMY LVL</span>
+            <span id="enemy-level-badge">Lv. 1 (Normal)</span>
+          </div>
+          <div id="feedback-toast" class="hidden"></div>
+        </div>
+
+        <!-- Bottom Action Buttons (Jump, Shoot, Hint) + Keybind Reminders -->
+        <div id="bottom-controls">
+          <div class="controls-hint">
+            <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
+            <span><kbd>S</kbd> / <kbd>↓</kbd> Slow Down</span>
+            <span><kbd>Space</kbd> / <kbd>↑</kbd> Jump</span>
+            <span><kbd>J</kbd> / <kbd>Click</kbd> Shoot</span>
+            <span><kbd>H</kbd> Hint (+3 Enemy Lv)</span>
+          </div>
+          <div class="action-buttons">
+            <button id="btn-jump" class="action-btn jump-btn" type="button">
+              <span class="btn-title">JUMP</span>
+              <span class="btn-key">SPACE / ↑</span>
+            </button>
+            <button id="btn-shoot" class="action-btn shoot-btn" type="button">
+              <span class="btn-title">SHOOT</span>
+              <span class="btn-key">J / CLICK</span>
+            </button>
+            <button id="btn-hint" class="action-btn hint-btn" type="button">
+              <span class="btn-title">HINT (+1 Letter)</span>
+              <span class="btn-key">H · Enemy +3 Lv</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- START / STAGE SELECT OVERLAY -->
+      <div id="menu-overlay" class="overlay menu-hero-overlay">
+        <div class="menu-hero-bg" aria-hidden="true"></div>
+        <div class="menu-hero-vignette" aria-hidden="true"></div>
+
+        <div class="menu-shell">
+          <header class="hero-header">
+            <div class="menu-eyebrow">Form 1 Mathematics · Fantasy Seal Adventure</div>
+            <h1 class="hero-title">GEOMETRY SEAL</h1>
+            <p class="menu-subtitle">
+              Race across winding floating realms, dodge crumbled gaps and magic traps, blast fantasy guardians, and
+              collect the <strong>missing letters in any order</strong> to restore each ancient geometry seal!
+            </p>
+
+            <div class="rules-strip">
+              <div class="rule-chip"><strong>Auto-Run:</strong> Steer <kbd>A</kbd><kbd>D</kbd>, <kbd>S</kbd> Slow, <kbd>Space</kbd> / <kbd>↑</kbd> Jump, <kbd>J</kbd> Shoot</div>
+              <div class="rule-chip"><strong>Any Order:</strong> One letter reveals all matching slots; spaces &amp; <code>-</code> given</div>
+              <div class="rule-chip"><strong>Health Drops:</strong> ~20% of foes drop +30% HP crystal heals</div>
+              <div class="rule-chip warn"><strong>Wrong Letter:</strong> -10 HP &amp; strengthens enemies (+1 Lv)</div>
+              <div class="rule-chip warn"><strong>Hint:</strong> Reveals 1 letter, strengthens enemies +3 Lv</div>
+              <div class="rule-chip danger"><strong>Pit Hazard:</strong> Crumbled gaps defeat you on fall!</div>
+            </div>
+          </header>
+
+          <section class="portal-section">
+            <div class="world-portals" id="world-tabs"></div>
+            <div class="stage-grid-glass">
+              <div class="stage-grid" id="stage-grid"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- STAGE CLEAR OVERLAY -->
+      <div id="clear-overlay" class="overlay hidden">
+        <div id="clear-confetti" class="clear-confetti" aria-hidden="true"></div>
+        <div class="modal-card clear-card">
+          <div class="modal-badge success">SEAL RESTORED!</div>
+          <div id="clear-stars" class="clear-stars">★★★</div>
+          <h2 id="clear-term-title">acute angle</h2>
+          <div class="modal-figure-wrap">
+            <img id="clear-figure-img" src="" alt="Completed figure" />
+          </div>
+          <p id="clear-note" class="modal-note"></p>
+          <div class="modal-stats" id="clear-stats"></div>
+          <div class="modal-actions">
+            <button id="btn-next-stage" class="primary-btn">Next Stage →</button>
+            <button id="btn-replay-clear" class="secondary-btn">Replay</button>
+            <button id="btn-stages-clear" class="secondary-btn">All Stages</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- DEFEAT OVERLAY -->
+      <div id="gameover-overlay" class="overlay hidden">
+        <div class="modal-card defeat-card">
+          <div class="modal-badge danger" id="gameover-reason">DEFEATED</div>
+          <h2 id="gameover-title">Watch your step!</h2>
+          <p id="gameover-sub" class="modal-note">
+            You fell into a crumbled gap. Jump carefully and watch out for enemy attacks!
+          </p>
+          <div class="modal-actions">
+            <button id="btn-retry" class="primary-btn">Try Again (R)</button>
+            <button id="btn-stages-fail" class="secondary-btn">Stage Select</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
