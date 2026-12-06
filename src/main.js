@@ -1,5 +1,9 @@
-import { STAGES, WORLDS } from './data/stages.js';
+import { STAGES, WORLDS, resolveAssetUrl } from './data/stages.js';
 import { GameEngine } from './game/GameEngine.js';
+
+if (typeof window !== 'undefined') {
+  window.__GEOMETRY_SEAL_BOOTED__ = true;
+}
 
 const LEGACY_STORAGE_KEY = 'f1_geometry_seal_cleared_v1';
 const STARS_STORAGE_KEY = 'f1_geometry_seal_stars_v2';
@@ -15,6 +19,10 @@ const WORLD_CRESTS = {
 const els = {
   canvasWrap: document.getElementById('canvas-wrap'),
   hud: document.getElementById('hud'),
+  topBar: document.getElementById('top-bar'),
+  statusPanel: document.getElementById('status-panel'),
+  wrongFlashOverlay: document.getElementById('wrong-flash-overlay'),
+  wrongLetterCallout: document.getElementById('wrong-letter-callout'),
   barRealmCrest: document.getElementById('bar-realm-crest'),
   sealRealmCrest: document.getElementById('seal-realm-crest'),
   worldPill: document.getElementById('world-pill'),
@@ -72,18 +80,60 @@ const els = {
 };
 
 function loadStageStars() {
-  const stars = JSON.parse(localStorage.getItem(STARS_STORAGE_KEY) || '{}');
-  const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) || '[]');
-  for (const id of legacy) {
-    if (!stars[id]) stars[id] = 1;
+  try {
+    const stars = JSON.parse(localStorage.getItem(STARS_STORAGE_KEY) || '{}');
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) || '[]');
+    for (const id of legacy) {
+      if (!stars[id]) stars[id] = 1;
+    }
+    return stars;
+  } catch {
+    return {};
   }
-  return stars;
+}
+
+const loadedTexturePacks = new Set();
+const pendingTexturePacks = new Map();
+let stageStartSeq = 0;
+
+function loadStandaloneTexturePack(packName) {
+  if (typeof window === 'undefined' || window.location.protocol !== 'file:') {
+    return Promise.resolve();
+  }
+  if (loadedTexturePacks.has(packName)) return Promise.resolve();
+  if (pendingTexturePacks.has(packName)) return pendingTexturePacks.get(packName);
+
+  const p = new Promise((resolve) => {
+    const s = document.createElement('script');
+    s.src = `./standalone/tex-${packName}.js`;
+    s.onload = () => {
+      loadedTexturePacks.add(packName);
+      pendingTexturePacks.delete(packName);
+      resolve();
+    };
+    s.onerror = () => {
+      pendingTexturePacks.delete(packName);
+      resolve();
+    };
+    document.head.appendChild(s);
+  });
+  pendingTexturePacks.set(packName, p);
+  return p;
+}
+
+function ensureStageTexturesReady(stage) {
+  return Promise.all([
+    loadStandaloneTexturePack('figures'),
+    loadStandaloneTexturePack(stage.worldId),
+  ]);
 }
 
 let stageStars = loadStageStars();
 let selectedWorldId = WORLDS[0].id;
 let currentStageIndex = 0;
 let toastTimer = null;
+let wrongFlashTimer = null;
+let wrongCalloutTimer = null;
 let prevStageId = null;
 let prevMask = [];
 let prevPhase = null;
@@ -124,7 +174,9 @@ function renderSealPatternHint(target) {
 }
 
 function saveStageStars() {
-  localStorage.setItem(STARS_STORAGE_KEY, JSON.stringify(stageStars));
+  try {
+    localStorage.setItem(STARS_STORAGE_KEY, JSON.stringify(stageStars));
+  } catch {}
 }
 
 function showToast(msg, kind = 'good') {
@@ -134,6 +186,61 @@ function showToast(msg, kind = 'good') {
   toastTimer = setTimeout(() => {
     els.toast.classList.add('hidden');
   }, 2200);
+}
+
+function clearWrongLetterFlash() {
+  if (wrongFlashTimer) {
+    clearTimeout(wrongFlashTimer);
+    wrongFlashTimer = null;
+  }
+  if (wrongCalloutTimer) {
+    clearTimeout(wrongCalloutTimer);
+    wrongCalloutTimer = null;
+  }
+  if (els.wrongFlashOverlay) els.wrongFlashOverlay.classList.remove('active');
+  if (els.wrongLetterCallout) {
+    els.wrongLetterCallout.classList.remove('pop');
+    els.wrongLetterCallout.classList.add('hidden');
+  }
+  if (els.topBar) els.topBar.classList.remove('wrong-jolt');
+  if (els.statusPanel) els.statusPanel.classList.remove('wrong-jolt');
+}
+
+function triggerWrongLetterFlash({ char, hpLoss = 10, enemyLevel = 1 }) {
+  clearWrongLetterFlash();
+  if (els.wrongFlashOverlay) {
+    void els.wrongFlashOverlay.offsetWidth;
+    els.wrongFlashOverlay.classList.add('active');
+  }
+  if (els.wrongLetterCallout) {
+    els.wrongLetterCallout.textContent = `✕ WRONG LETTER "${char}" · -${hpLoss} HP · ENEMIES LV. ${enemyLevel}`;
+    els.wrongLetterCallout.classList.remove('hidden');
+    void els.wrongLetterCallout.offsetWidth;
+    els.wrongLetterCallout.classList.add('pop');
+  }
+  if (els.topBar) {
+    void els.topBar.offsetWidth;
+    els.topBar.classList.add('wrong-jolt');
+  }
+  if (els.statusPanel) {
+    void els.statusPanel.offsetWidth;
+    els.statusPanel.classList.add('wrong-jolt');
+  }
+
+  wrongFlashTimer = setTimeout(() => {
+    if (els.wrongFlashOverlay) els.wrongFlashOverlay.classList.remove('active');
+    if (els.topBar) els.topBar.classList.remove('wrong-jolt');
+    if (els.statusPanel) els.statusPanel.classList.remove('wrong-jolt');
+    wrongFlashTimer = null;
+  }, 750);
+
+  wrongCalloutTimer = setTimeout(() => {
+    if (els.wrongLetterCallout) {
+      els.wrongLetterCallout.classList.remove('pop');
+      els.wrongLetterCallout.classList.add('hidden');
+    }
+    wrongCalloutTimer = null;
+  }, 1180);
 }
 
 function renderWordBar(stageId, target, collectedMask) {
@@ -189,7 +296,7 @@ const engine = new GameEngine(els.canvasWrap, {
 
     els.worldPill.textContent = world.shortName;
     els.stageNum.textContent = `Stage ${stage.id}`;
-    els.sealFigureImg.src = stage.figure;
+    els.sealFigureImg.src = resolveAssetUrl(stage.figure);
     els.sealProgress.textContent = `${progress}%`;
     els.sealMeterFill.style.width = `${progress}%`;
 
@@ -268,8 +375,10 @@ const engine = new GameEngine(els.canvasWrap, {
   },
 
   onToast: showToast,
+  onWrongLetter: triggerWrongLetterFlash,
 
   onClear({ stage, hp, wrongCount, hintsUsed, enemyLevel }) {
+    clearWrongLetterFlash();
     const earned = wrongCount === 0 && hintsUsed === 0 ? 3 : wrongCount + hintsUsed <= 2 ? 2 : 1;
     stageStars[stage.id] = Math.max(stageStars[stage.id] || 0, earned);
     saveStageStars();
@@ -301,7 +410,7 @@ const engine = new GameEngine(els.canvasWrap, {
     }
 
     els.clearTermTitle.textContent = stage.target;
-    els.clearFigureImg.src = stage.figure;
+    els.clearFigureImg.src = resolveAssetUrl(stage.figure);
     els.clearNote.textContent = stage.note;
     els.clearStats.innerHTML = `
       <span>HP Left: ${hp}/100</span>
@@ -345,7 +454,8 @@ const engine = new GameEngine(els.canvasWrap, {
 
 window.__engine = engine;
 
-function startStageByIndex(idx) {
+async function startStageByIndex(idx) {
+  const reqId = ++stageStartSeq;
   currentStageIndex = Math.max(0, Math.min(STAGES.length - 1, idx));
   const stage = STAGES[currentStageIndex];
   selectedWorldId = stage.worldId;
@@ -354,6 +464,10 @@ function startStageByIndex(idx) {
   prevPhase = null;
   lastGameOverReason = null;
 
+  await ensureStageTexturesReady(stage);
+  if (reqId !== stageStartSeq) return;
+
+  clearWrongLetterFlash();
   els.menuOverlay.classList.add('hidden');
   els.clearOverlay.classList.add('hidden');
   els.gameoverOverlay.classList.add('hidden');
@@ -367,6 +481,7 @@ function startStageByIndex(idx) {
 }
 
 function handleRetry() {
+  clearWrongLetterFlash();
   if (lastGameOverReason === 'boss') {
     lastGameOverReason = null;
     prevPhase = null;
@@ -381,6 +496,7 @@ function handleRetry() {
 }
 
 function openMenu() {
+  clearWrongLetterFlash();
   engine.stop();
   prevPhase = null;
   lastGameOverReason = null;
@@ -406,11 +522,11 @@ function renderMenu() {
     card.style.setProperty('--tab-color', w.accent);
 
     const thumbs = (w.enemies || [])
-      .map((en) => `<img src="${en.sprite}" alt="${en.name}" title="${en.name}" />`)
+      .map((en) => `<img src="${resolveAssetUrl(en.sprite)}" alt="${en.name}" title="${en.name}" />`)
       .join('');
 
     card.innerHTML = `
-      <div class="world-portal-bg" style="background-image: url('${w.backdrop}')"></div>
+      <div class="world-portal-bg" style="background-image: url('${resolveAssetUrl(w.backdrop)}')"></div>
       <div class="portal-top">
         <div class="portal-world-num">Realm ${wIdx + 1}</div>
         <div class="portal-world-title">${w.shortName}</div>
@@ -443,12 +559,15 @@ function renderMenu() {
         <span>Stage ${stage.id}</span>
         <span class="stage-stars">${formatStarsHtml(stars)}</span>
       </div>
-      <img src="${stage.figure}" alt="Stage ${stage.id} figure" />
+      <img src="${resolveAssetUrl(stage.figure)}" alt="Stage ${stage.id} figure" />
       <div class="stage-tile-label">${cleared ? stage.target : '??? (Identify & Spell)'}</div>
     `;
     tile.onclick = () => startStageByIndex(idx);
     els.stageGrid.appendChild(tile);
   });
+
+  loadStandaloneTexturePack('figures');
+  loadStandaloneTexturePack(selectedWorldId);
 }
 
 // Wire buttons

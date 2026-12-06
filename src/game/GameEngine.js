@@ -4,7 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { getRequiredTiles, getWorld } from '../data/stages.js';
+import { getRequiredTiles, getWorld, resolveAssetUrl } from '../data/stages.js';
 import { sfx } from './sound.js';
 
 const GRAVITY = -32;
@@ -862,9 +862,17 @@ export class GameEngine {
     return this.collectedMask.filter(Boolean).length;
   }
 
+  resolveTextureSource(path) {
+    const inlineMap = typeof window !== 'undefined' && window.__STANDALONE_TEXTURES__;
+    if (inlineMap && inlineMap[path]) {
+      return inlineMap[path];
+    }
+    return resolveAssetUrl(path);
+  }
+
   getSpriteTexture(path) {
     if (this.spriteTexCache.has(path)) return this.spriteTexCache.get(path);
-    const tex = this.textureLoader.load(path);
+    const tex = this.textureLoader.load(this.resolveTextureSource(path));
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
@@ -874,7 +882,7 @@ export class GameEngine {
 
   getBackdropTexture(path) {
     if (this.backdropTexCache.has(path)) return this.backdropTexCache.get(path);
-    const tex = this.textureLoader.load(path);
+    const tex = this.textureLoader.load(this.resolveTextureSource(path));
     tex.colorSpace = THREE.SRGBColorSpace;
     this.backdropTexCache.set(path, tex);
     return tex;
@@ -1768,7 +1776,7 @@ export class GameEngine {
     this.sealRing = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.34, 12, 36), ringMat);
     group.add(this.sealRing);
 
-    const figTex = this.textureLoader.load(this.stage.figure);
+    const figTex = this.textureLoader.load(this.resolveTextureSource(this.stage.figure));
     figTex.colorSpace = THREE.SRGBColorSpace;
     const disc = new THREE.Mesh(
       new THREE.CircleGeometry(3.15, 36),
@@ -3109,8 +3117,24 @@ export class GameEngine {
           this.applyEnemyStrengthVisuals();
           this.hp = Math.max(0, this.hp - 10);
           this.invulnTimer = 1.0;
-          this.screenShake = 0.42;
-          this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xff4d5a, 12);
+          this.screenShake = 0.95;
+          const burstPos = this.playerPos.clone().add(new THREE.Vector3(0, 0.9, 0));
+          this.spawnBurst(burstPos, 0xff2644, 24);
+          this.spawnBurst(burstPos, 0xff8547, 10);
+          this.spawnCelebrationRing(
+            new THREE.Vector3(this.playerPos.x, this.playerPos.y + 0.15, this.playerPos.z),
+            0xff2644,
+            5.4,
+            false
+          );
+          this.spawnCelebrationRing(burstPos, 0xff5d6c, 3.8, true);
+          if (this.cb.onWrongLetter) {
+            this.cb.onWrongLetter({
+              char: d.char,
+              hpLoss: 10,
+              enemyLevel: this.enemyLevel,
+            });
+          }
           this.cb.onToast(`Wrong letter "${d.char}"! -10 HP & Enemies Lv. ${this.enemyLevel}!`, 'bad');
           this.emitHud();
           if (this.hp <= 0) {
