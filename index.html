@@ -20,8 +20,15 @@
       <div id="hud" class="hidden">
         <!-- Top Word Bar -->
         <div id="top-bar">
+          <span class="card-ornament tl" aria-hidden="true"></span>
+          <span class="card-ornament tr" aria-hidden="true"></span>
+          <span class="card-ornament bl" aria-hidden="true"></span>
+          <span class="card-ornament br" aria-hidden="true"></span>
           <div id="stage-badge">
-            <span id="world-pill">World 1 · Sky-Temple</span>
+            <div class="stage-badge-row">
+              <span id="bar-realm-crest" class="realm-crest" aria-hidden="true"></span>
+              <span id="world-pill">World 1 · Sky-Temple</span>
+            </div>
             <span id="stage-num">Stage 1.1</span>
           </div>
           <div id="word-bar-wrap">
@@ -34,12 +41,21 @@
 
         <!-- Top-Right Seal Diagram Card (Always visible so student can read the figure!) -->
         <div id="seal-card">
+          <span class="card-ornament tl" aria-hidden="true"></span>
+          <span class="card-ornament tr" aria-hidden="true"></span>
+          <span class="card-ornament bl" aria-hidden="true"></span>
+          <span class="card-ornament br" aria-hidden="true"></span>
           <div class="seal-card-header">
-            <span id="seal-status-text">SEAL CRACKED</span>
+            <span class="seal-title-wrap">
+              <span id="seal-realm-crest" class="realm-crest" aria-hidden="true"></span>
+              <span id="seal-status-text">SEAL CRACKED</span>
+            </span>
             <span id="seal-progress-text">0%</span>
           </div>
-          <div id="seal-figure-frame">
-            <img id="seal-figure-img" src="" alt="Geometry figure" />
+          <div class="seal-frame-bezel">
+            <div id="seal-figure-frame">
+              <img id="seal-figure-img" src="" alt="Geometry figure" />
+            </div>
           </div>
           <div class="seal-meter-track">
             <div id="seal-meter-fill"></div>

@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { getRequiredTiles, getWorld } from '../data/stages.js';
 import { sfx } from './sound.js';
 
@@ -82,6 +83,9 @@ export class GameEngine {
     this.keys = {};
     this.jumpBuffer = 0;
     this.shootCooldown = 0;
+    this.castAnimTimer = 0;
+    this.strafeLean = 0;
+    this.playerBoltColor = new THREE.Color(0.55, 1.82, 2.0);
 
     // Game state
     this.active = false;
@@ -168,109 +172,382 @@ export class GameEngine {
   buildPlayer() {
     const g = new THREE.Group();
 
-    const inkMat = new THREE.MeshToonMaterial({ color: 0x202738, gradientMap: this.toonMap });
-    const tunicMat = new THREE.MeshToonMaterial({ color: 0x1e8f8a, gradientMap: this.toonMap });
-    const cloakMat = new THREE.MeshToonMaterial({ color: 0x5c3799, gradientMap: this.toonMap });
-    const leatherMat = new THREE.MeshToonMaterial({ color: 0x8a512d, gradientMap: this.toonMap });
-    const skinMat = new THREE.MeshToonMaterial({ color: 0xf4cfa8, gradientMap: this.toonMap });
-    const glowMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0.5, 1.7, 1.6),
+    const toon = (color, extra = {}) =>
+      new THREE.MeshToonMaterial({ color, gradientMap: this.toonMap, ...extra });
+
+    const purpleHoodMat = toon(0x6b3fa0, { side: THREE.DoubleSide });
+    const purpleMantleMat = toon(0x5b348e, { side: THREE.DoubleSide });
+    const tealTunicMat = toon(0x1e8f8a);
+    const tealTrimMat = toon(0x28bdb8);
+    const pantsMat = toon(0x2e3045);
+    const leatherMat = toon(0x7c4a2d);
+    const leatherDarkMat = toon(0x5c341d);
+    const brassMat = toon(0xd9aa4c);
+    const skinMat = toon(0xf4cfa8);
+    const hairMat = toon(0x8c5228);
+
+    const cyanGlowMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.55, 1.85, 2.0),
       toneMapped: false,
     });
-    this.playerCloakMat = cloakMat;
+    const violetGlowMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.55, 0.72, 1.95),
+      toneMapped: false,
+    });
 
-    // Boots & legs
-    const legGeo = new THREE.CapsuleGeometry(0.14, 0.34, 4, 8);
-    this.leftLeg = new THREE.Mesh(legGeo, inkMat);
-    this.leftLeg.position.set(-0.2, 0.34, 0);
-    this.leftLeg.castShadow = true;
-    g.add(this.leftLeg);
+    // ---- Smooth geometry helpers ----
+    // Lathe from a spline-smoothed [radius, y] profile (bottom -> top)
+    const smoothLathe = (profile, radialSegs = 48, samples = 28) => {
+      const curve = new THREE.SplineCurve(profile.map(([r, y]) => new THREE.Vector2(r, y)));
+      return new THREE.LatheGeometry(curve.getPoints(samples), radialSegs);
+    };
+    // Tube along a curve whose radius tapers from r0 to r1
+    const taperedTube = (points, r0, r1, tubular = 32, radial = 20) => {
+      const curve = new THREE.CatmullRomCurve3(points);
+      const geo = new THREE.TubeGeometry(curve, tubular, 1, radial, false);
+      const pos = geo.attributes.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i <= tubular; i++) {
+        const t = i / tubular;
+        const center = curve.getPointAt(t);
+        const r = THREE.MathUtils.lerp(r0, r1, Math.pow(t, 0.85));
+        for (let j = 0; j <= radial; j++) {
+          const idx = i * (radial + 1) + j;
+          v.fromBufferAttribute(pos, idx).sub(center).multiplyScalar(r).add(center);
+          pos.setXYZ(idx, v.x, v.y, v.z);
+        }
+      }
+      geo.computeVertexNormals();
+      return geo;
+    };
+    const ring = (radius, tube, arc = Math.PI * 2) =>
+      new THREE.TorusGeometry(radius, tube, 12, 56, arc);
+    const shade = (mesh) => {
+      mesh.castShadow = true;
+      return mesh;
+    };
 
-    this.rightLeg = new THREE.Mesh(legGeo, inkMat);
-    this.rightLeg.position.set(0.2, 0.34, 0);
-    this.rightLeg.castShadow = true;
-    g.add(this.rightLeg);
+    this.mageBody = new THREE.Group();
+    g.add(this.mageBody);
 
-    // Tunic & belt
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.4, 0.8, 10), tunicMat);
-    torso.position.y = 0.98;
-    torso.castShadow = true;
-    g.add(torso);
+    // ---- Legs & tall cuffed brown leather boots ----
+    const makeLeg = (side) => {
+      const leg = new THREE.Group();
+      leg.position.set(side * 0.16, 0.68, 0);
 
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.41, 0.14, 10), leatherMat);
-    belt.position.y = 0.72;
-    g.add(belt);
+      const pants = shade(new THREE.Mesh(new THREE.CapsuleGeometry(0.098, 0.2, 10, 20), pantsMat));
+      pants.position.y = -0.13;
+      leg.add(pants);
 
-    // Flowing short cape behind back (+Z)
-    this.cape = new THREE.Mesh(
-      new THREE.ConeGeometry(0.48, 0.92, 8, 1, true),
-      cloakMat
+      const bootShaft = shade(
+        new THREE.Mesh(
+          smoothLathe([
+            [0.082, -0.6],
+            [0.09, -0.5],
+            [0.096, -0.38],
+            [0.104, -0.27],
+          ], 32, 14),
+          leatherMat
+        )
+      );
+      leg.add(bootShaft);
+
+      const bootCuff = shade(new THREE.Mesh(ring(0.108, 0.032), leatherDarkMat));
+      bootCuff.rotation.x = Math.PI / 2;
+      bootCuff.scale.set(1, 1, 1.5);
+      bootCuff.position.y = -0.26;
+      leg.add(bootCuff);
+
+      const foot = shade(new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 18), leatherMat));
+      foot.scale.set(0.92, 0.62, 1.5);
+      foot.position.set(0, -0.615, -0.06);
+      leg.add(foot);
+
+      return leg;
+    };
+
+    this.leftLeg = makeLeg(-1);
+    this.rightLeg = makeLeg(1);
+    this.mageBody.add(this.leftLeg, this.rightLeg);
+
+    // ---- One-piece smoothly flared teal tunic ----
+    const tunic = shade(
+      new THREE.Mesh(
+        smoothLathe([
+          [0.418, 0.56],
+          [0.4, 0.64],
+          [0.355, 0.76],
+          [0.316, 0.88],
+          [0.304, 0.97],
+          [0.3, 1.1],
+          [0.286, 1.24],
+          [0.24, 1.34],
+          [0.14, 1.41],
+          [0.05, 1.44],
+        ]),
+        tealTunicMat
+      )
     );
-    this.cape.position.set(0, 1.02, 0.24);
-    this.cape.rotation.x = 0.28;
-    this.cape.scale.set(1.0, 1.0, 0.48);
-    g.add(this.cape);
+    this.mageBody.add(tunic);
 
-    // Adventurer satchel
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.24), leatherMat);
-    pack.position.set(-0.14, 0.95, 0.34);
-    pack.rotation.z = 0.08;
-    pack.castShadow = true;
-    g.add(pack);
+    const tunicHem = shade(new THREE.Mesh(ring(0.41, 0.034), purpleHoodMat));
+    tunicHem.rotation.x = Math.PI / 2;
+    tunicHem.scale.set(1, 1, 1.25);
+    tunicHem.position.y = 0.575;
+    this.mageBody.add(tunicHem);
 
-    const packClasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), glowMat);
-    packClasp.position.set(-0.14, 0.96, 0.47);
-    g.add(packClasp);
+    // ---- Rounded leather belt, buckle & fluttering belt tail ----
+    const belt = shade(new THREE.Mesh(ring(0.298, 0.045), leatherMat));
+    belt.rotation.x = Math.PI / 2;
+    belt.scale.set(1, 1, 1.05);
+    belt.position.y = 0.9;
+    this.mageBody.add(belt);
 
-    // Head + stylish hood
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 12), skinMat);
-    head.position.y = 1.66;
-    head.castShadow = true;
-    g.add(head);
+    const beltBuckle = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.1, 0.05, 4, 0.018), brassMat);
+    beltBuckle.position.set(0, 0.9, -0.335);
+    this.mageBody.add(beltBuckle);
 
-    const hood = new THREE.Mesh(
-      new THREE.SphereGeometry(0.37, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.78),
-      cloakMat
+    this.beltTail = new THREE.Group();
+    this.beltTail.position.set(-0.26, 0.88, 0.16);
+    this.beltTail.rotation.set(-0.45, 0, -0.52);
+    const beltStrap = new THREE.Mesh(new RoundedBoxGeometry(0.056, 0.4, 0.022, 3, 0.01), leatherMat);
+    beltStrap.position.y = -0.2;
+    const beltTip = new THREE.Mesh(new RoundedBoxGeometry(0.064, 0.046, 0.026, 3, 0.012), brassMat);
+    beltTip.position.y = -0.4;
+    this.beltTail.add(beltStrap, beltTip);
+    this.mageBody.add(this.beltTail);
+
+    // ---- Cross-body satchel strap (curved tube hugging the back) & rounded satchel ----
+    const satchelStrap = shade(
+      new THREE.Mesh(
+        taperedTube(
+          [
+            new THREE.Vector3(-0.24, 1.36, 0.12),
+            new THREE.Vector3(-0.14, 1.26, 0.27),
+            new THREE.Vector3(0.0, 1.1, 0.315),
+            new THREE.Vector3(0.12, 0.96, 0.34),
+          ],
+          0.026,
+          0.026,
+          32,
+          12
+        ),
+        leatherDarkMat
+      )
     );
-    hood.position.set(0, 1.68, 0.04);
-    hood.rotation.x = 0.32;
-    hood.castShadow = true;
-    g.add(hood);
+    satchelStrap.scale.set(1, 1, 1);
+    this.mageBody.add(satchelStrap);
 
-    const hoodTip = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.42, 8), cloakMat);
-    hoodTip.position.set(0, 1.82, 0.32);
-    hoodTip.rotation.x = 1.15;
-    g.add(hoodTip);
+    const satchel = new THREE.Group();
+    satchel.position.set(0.14, 0.84, 0.33);
+    satchel.rotation.set(0.08, 0.1, -0.08);
+    const bagBody = shade(new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.3, 0.16, 5, 0.06), leatherMat));
+    const bagFlap = new THREE.Mesh(new RoundedBoxGeometry(0.352, 0.15, 0.172, 5, 0.05), leatherDarkMat);
+    bagFlap.position.set(0, 0.085, 0.006);
+    const bagStrap = new THREE.Mesh(new RoundedBoxGeometry(0.062, 0.22, 0.18, 3, 0.02), leatherDarkMat);
+    bagStrap.position.set(0, 0.02, 0.006);
+    const bagBuckle = new THREE.Mesh(new RoundedBoxGeometry(0.085, 0.075, 0.036, 4, 0.014), brassMat);
+    bagBuckle.position.set(0, 0.0, 0.095);
+    satchel.add(bagBody, bagFlap, bagStrap, bagBuckle);
+    this.mageBody.add(satchel);
 
-    // Right arm + Crystal Wand-Blaster pointing straight ahead (-Z)
+    // ---- Rounded purple shoulder mantle with teal trim ----
+    const shoulderMantle = shade(
+      new THREE.Mesh(
+        smoothLathe([
+          [0.425, 1.22],
+          [0.405, 1.29],
+          [0.35, 1.355],
+          [0.27, 1.405],
+          [0.2, 1.43],
+        ]),
+        purpleMantleMat
+      )
+    );
+    shoulderMantle.scale.set(1.06, 1.0, 0.96);
+    this.mageBody.add(shoulderMantle);
+
+    const mantleEdgeTrim = new THREE.Mesh(ring(0.425, 0.024), tealTrimMat);
+    mantleEdgeTrim.rotation.x = Math.PI / 2;
+    mantleEdgeTrim.scale.set(1.06, 0.96, 1.0);
+    mantleEdgeTrim.position.y = 1.22;
+    this.mageBody.add(mantleEdgeTrim);
+
+    // ---- Short curved back capelet (wraps around the shoulders) ----
+    this.cape = new THREE.Group();
+    this.cape.position.set(0, 1.36, 0.0);
+    this.cape.rotation.x = -0.26;
+
+    const capeArc = 1.9;
+    const capeMesh = shade(
+      new THREE.Mesh(
+        new THREE.CylinderGeometry(0.31, 0.415, 0.3, 40, 6, true, -capeArc / 2, capeArc),
+        purpleMantleMat
+      )
+    );
+    capeMesh.position.y = -0.15;
+    capeMesh.scale.set(1.04, 1, 0.98);
+
+    const capeTrimGeo = ring(0.415, 0.022, capeArc);
+    capeTrimGeo.rotateX(Math.PI / 2);
+    capeTrimGeo.rotateY(capeArc / 2 - Math.PI / 2);
+    const capeTrim = new THREE.Mesh(capeTrimGeo, tealTrimMat);
+    capeTrim.position.y = -0.3;
+    capeTrim.scale.set(1.04, 1, 0.98);
+    this.cape.add(capeMesh, capeTrim);
+    this.mageBody.add(this.cape);
+
+    // ---- Head, hair peek & smooth pointed purple hood ----
+    this.headGroup = new THREE.Group();
+    this.headGroup.position.set(0, 1.56, 0);
+
+    const head = shade(new THREE.Mesh(new THREE.SphereGeometry(0.24, 36, 28), skinMat));
+    this.headGroup.add(head);
+
+    const hairPeek = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), hairMat);
+    hairPeek.scale.set(0.6, 1.25, 0.85);
+    hairPeek.position.set(0.2, 0.0, -0.08);
+    hairPeek.rotation.z = -0.5;
+    this.headGroup.add(hairPeek);
+
+    const hood = shade(
+      new THREE.Mesh(
+        new THREE.SphereGeometry(0.32, 40, 30, 0, Math.PI * 2, 0, Math.PI * 0.78),
+        purpleHoodMat
+      )
+    );
+    hood.position.set(0, 0.03, 0.03);
+    hood.rotation.x = 0.26;
+    this.headGroup.add(hood);
+
+    const hoodCollarTrim = new THREE.Mesh(ring(0.29, 0.026), tealTrimMat);
+    hoodCollarTrim.rotation.x = Math.PI / 2 + 0.18;
+    hoodCollarTrim.position.set(0, -0.15, 0.02);
+    this.headGroup.add(hoodCollarTrim);
+
+    // Smooth curved, tapering hood tail flowing back & down
+    this.hoodTip = new THREE.Group();
+    this.hoodTip.position.set(0, 0.1, 0.12);
+    this.hoodTip.rotation.x = -0.15;
+    const tipTube = shade(
+      new THREE.Mesh(
+        taperedTube(
+          [
+            new THREE.Vector3(0, 0.0, 0.0),
+            new THREE.Vector3(0, 0.03, 0.17),
+            new THREE.Vector3(0, -0.04, 0.32),
+            new THREE.Vector3(0, -0.17, 0.4),
+          ],
+          0.17,
+          0.012,
+          40,
+          24
+        ),
+        purpleHoodMat
+      )
+    );
+    this.hoodTip.add(tipTube);
+    this.headGroup.add(this.hoodTip);
+
+    this.mageBody.add(this.headGroup);
+
+    // ---- Arms: puffed teal sleeve, purple cuff, bare forearm, leather bracer & glove ----
+    const buildArmChain = () => {
+      const chain = new THREE.Group();
+      const sleeve = shade(new THREE.Mesh(new THREE.SphereGeometry(0.108, 24, 18), tealTunicMat));
+      sleeve.scale.set(1, 1.15, 1);
+      sleeve.position.y = -0.06;
+      const cuff = new THREE.Mesh(ring(0.084, 0.022), purpleHoodMat);
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.y = -0.15;
+      const forearm = shade(new THREE.Mesh(new THREE.CapsuleGeometry(0.058, 0.12, 8, 16), skinMat));
+      forearm.position.y = -0.24;
+      const bracer = shade(new THREE.Mesh(new THREE.CapsuleGeometry(0.069, 0.05, 8, 18), leatherDarkMat));
+      bracer.position.y = -0.32;
+      const glove = shade(new THREE.Mesh(new THREE.SphereGeometry(0.074, 20, 16), leatherMat));
+      glove.scale.set(1, 1.08, 0.95);
+      glove.position.y = -0.4;
+      chain.add(sleeve, cuff, forearm, bracer, glove);
+      return chain;
+    };
+
+    this.leftArm = new THREE.Group();
+    this.leftArm.position.set(-0.36, 1.27, 0);
+    this.leftArm.add(buildArmChain());
+    this.mageBody.add(this.leftArm);
+
     this.rightArm = new THREE.Group();
-    this.rightArm.position.set(0.44, 1.1, -0.05);
-    const armMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.32, 4, 8), tunicMat);
-    armMesh.rotation.x = Math.PI / 2;
-    armMesh.position.z = -0.16;
-    this.rightArm.add(armMesh);
+    this.rightArm.position.set(0.36, 1.27, -0.02);
+    const rChain = buildArmChain();
+    rChain.rotation.set(0.85, 0, -0.22);
+    rChain.updateMatrix();
+    this.rightArm.add(rChain);
+    const gloveTip = new THREE.Vector3(0, -0.4, 0).applyMatrix4(rChain.matrix);
 
-    const wandShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.62, 8), leatherMat);
-    wandShaft.rotation.x = Math.PI / 2;
-    wandShaft.position.set(0, 0.04, -0.46);
-    this.rightArm.add(wandShaft);
+    // ---- Ornate cyan-lavender crystal wand (right hand) ----
+    this.wandGroup = new THREE.Group();
+    this.wandGroup.position.copy(gloveTip);
+    this.wandGroup.rotation.set(-0.92, 0, -0.28);
 
-    const wandCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), glowMat);
-    wandCrystal.scale.set(0.85, 0.85, 1.35);
-    wandCrystal.position.set(0, 0.04, -0.82);
-    this.rightArm.add(wandCrystal);
-    g.add(this.rightArm);
+    const wandHandle = shade(
+      new THREE.Mesh(
+        smoothLathe([
+          [0.034, -0.21],
+          [0.03, -0.1],
+          [0.028, 0.05],
+          [0.033, 0.2],
+        ], 20, 12),
+        purpleHoodMat
+      )
+    );
+    const pommelRing = new THREE.Mesh(ring(0.036, 0.014), brassMat);
+    pommelRing.rotation.x = Math.PI / 2;
+    pommelRing.position.y = -0.2;
+    const pommelGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), violetGlowMat);
+    pommelGem.scale.set(0.85, 1.35, 0.85);
+    pommelGem.position.y = -0.26;
+    const guardCollar = new THREE.Mesh(
+      smoothLathe([
+        [0.034, 0.18],
+        [0.05, 0.21],
+        [0.08, 0.24],
+        [0.07, 0.265],
+      ], 24, 10),
+      brassMat
+    );
+    const guardWings = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.06, 0.055, 4, 0.026), purpleHoodMat);
+    guardWings.position.y = 0.25;
 
-    // Left arm
-    this.leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.32, 4, 8), tunicMat);
-    this.leftArm.position.set(-0.44, 0.98, 0);
-    g.add(this.leftArm);
+    this.wandCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), cyanGlowMat);
+    this.wandCrystal.scale.set(0.75, 2.0, 0.75);
+    this.wandCrystal.position.y = 0.46;
+
+    const crystalBaseShard = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), violetGlowMat);
+    crystalBaseShard.scale.set(0.8, 1.1, 0.8);
+    crystalBaseShard.position.y = 0.31;
+
+    this.wandHalo = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.014, 10, 48), cyanGlowMat);
+    this.wandHalo.position.y = 0.44;
+    this.wandHalo.rotation.x = Math.PI / 3;
+
+    this.wandGroup.add(
+      wandHandle,
+      pommelRing,
+      pommelGem,
+      guardCollar,
+      guardWings,
+      this.wandCrystal,
+      crystalBaseShard,
+      this.wandHalo
+    );
+    this.rightArm.add(this.wandGroup);
+    this.mageBody.add(this.rightArm);
 
     g.scale.setScalar(0.68);
     this.player = g;
     this.scene.add(this.player);
 
-    const shadowGeo = new THREE.CircleGeometry(0.42, 18);
+    const shadowGeo = new THREE.CircleGeometry(0.42, 40);
     const shadowMat = new THREE.MeshBasicMaterial({
       color: 0x13192a,
       transparent: true,
@@ -329,12 +606,13 @@ export class GameEngine {
   triggerShoot() {
     if (!this.active || this.shootCooldown > 0) return;
     this.shootCooldown = 0.2;
+    this.castAnimTimer = 0.22;
     sfx.shoot();
 
     const boltMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.22, 10, 10),
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0.4, 1.8, 1.65),
+        color: this.playerBoltColor.clone(),
         toneMapped: false,
       })
     );
@@ -433,6 +711,12 @@ export class GameEngine {
     this.keys = {};
     this.jumpBuffer = 0;
     this.shootCooldown = 0;
+    this.castAnimTimer = 0;
+    this.strafeLean = 0;
+    this.mageBody.position.set(0, 0, 0);
+    this.mageBody.rotation.set(0, 0, 0);
+    this.leftArm.rotation.set(0, 0, 0);
+    this.rightArm.rotation.set(0, 0, 0);
 
     while (this.stageGroup.children.length > 0) {
       this.stageGroup.remove(this.stageGroup.children[0]);
@@ -453,7 +737,6 @@ export class GameEngine {
 
     this.scene.background = new THREE.Color(this.world.skyMid);
     this.scene.fog = new THREE.Fog(new THREE.Color(this.world.fogColor), 58, 175);
-    this.playerCloakMat.color.set(this.world.accentDark);
     this.rimLight.color.set(this.world.glowColor);
 
     this.chunkMats = {
@@ -487,7 +770,7 @@ export class GameEngine {
     this.wasGrounded = true;
     this.player.visible = true;
     this.player.position.copy(this.playerPos);
-    this.player.rotation.y = Math.atan2(-pathSlopeX(startZ), -1);
+    this.player.rotation.y = Math.atan2(pathSlopeX(startZ), 1);
 
     for (let i = 0; i < 6; i++) {
       this.spawnNextChunk();
@@ -710,21 +993,41 @@ export class GameEngine {
       this.addPathArch(chunkGroup, pathCenterX(archZ), pathSurfaceY(archZ), archZ, Math.atan2(-pathSlopeX(archZ), -1));
     }
 
-    // Add traps safely away from pits
-    if (idx > 0 && Math.random() < 0.35 + diff * 0.06) {
-      const tLane = (Math.random() - 0.5) * 8.2;
-      const tz = zMin + 2.4;
-      const inPit =
-        pitSpec &&
-        tLane >= pitSpec.laneMin - 1.8 &&
-        tLane <= pitSpec.laneMax + 1.8 &&
-        tz >= pitSpec.zMin - 1.8 &&
-        tz <= pitSpec.zMax + 1.8;
-      if (!inPit) {
-        if (diff >= 3 && Math.random() < 0.32) {
-          this.addSweepingBeam(0, tz, 9.2, 1.2 + diff * 0.08);
+    // Add world-specific trap safely away from pits
+    if (idx > 0 && (idx === 1 || Math.random() < 0.48 + diff * 0.04)) {
+      const trapType = this.world.trapType || 'sun_spikes';
+      let tz = zMin + 2.6;
+      const isWide = trapType === 'arcane_beam' || trapType === 'ice_slider';
+
+      if (isWide && pitSpec && tz >= pitSpec.zMin - 2.2 && tz <= pitSpec.zMax + 2.2) {
+        tz = zMax - 1.6;
+      }
+
+      const tLane =
+        trapType === 'briar_vine'
+          ? (Math.random() - 0.5) * 6.0
+          : (Math.random() - 0.5) * 8.4;
+
+      const overlapsPit = pitSpec
+        ? isWide
+          ? tz >= pitSpec.zMin - 2.2 && tz <= pitSpec.zMax + 2.2
+          : tLane >= pitSpec.laneMin - 2.0 &&
+            tLane <= pitSpec.laneMax + 2.0 &&
+            tz >= pitSpec.zMin - 2.0 &&
+            tz <= pitSpec.zMax + 2.0
+        : false;
+
+      if (!overlapsPit) {
+        if (trapType === 'sun_spikes') {
+          this.addSunSpikeTrap(tLane, tz, Math.random() * 3.0);
+        } else if (trapType === 'briar_vine') {
+          this.addBriarVineTrap(tLane, tz, Math.random() * 3.0);
+        } else if (trapType === 'arcane_beam') {
+          this.addArcaneBeamTrap(0, tz, 9.6, 1.15 + diff * 0.08);
+        } else if (trapType === 'ice_slider') {
+          this.addIceSliderTrap(tz, Math.random() * Math.PI * 2, 1.55 + diff * 0.12);
         } else {
-          this.addSpikeTrap(tLane, tz, Math.random() * 3.0);
+          this.addLavaGeyserTrap(tLane, tz, Math.random() * 3.4);
         }
       }
     }
@@ -884,44 +1187,56 @@ export class GameEngine {
     return false;
   }
 
-  addSpikeTrap(laneX, z, phase) {
+  addSunSpikeTrap(laneX, z, phase) {
     const x = pathCenterX(z) + laneX;
     const y = pathSurfaceY(z) + 0.08;
     const group = new THREE.Group();
     group.position.set(x, y, z);
 
-    const padMat = new THREE.MeshToonMaterial({ color: 0x262030, gradientMap: this.toonMap });
+    const marbleMat = new THREE.MeshToonMaterial({ color: 0xf7efe1, gradientMap: this.toonMap });
+    const goldMat = new THREE.MeshToonMaterial({ color: 0xffc83d, gradientMap: this.toonMap });
     const warnMat = new THREE.MeshStandardMaterial({
-      color: 0xffc83d,
-      emissive: 0xd99b26,
+      color: 0xffd166,
+      emissive: 0xe07a2f,
       emissiveIntensity: 0.45,
+      side: THREE.DoubleSide,
     });
-    const spikeMat = new THREE.MeshToonMaterial({ color: 0xe63946, gradientMap: this.toonMap });
+    const spearMat = new THREE.MeshToonMaterial({ color: 0xffb703, gradientMap: this.toonMap });
 
-    group.add(new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 2.2), padMat));
-    group.add(new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.14, 1.85), warnMat));
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.55, 0.14, 18), marbleMat);
+    group.add(base);
+
+    const runeRing = new THREE.Mesh(new THREE.RingGeometry(1.08, 1.38, 24), warnMat);
+    runeRing.rotation.x = -Math.PI / 2;
+    runeRing.position.y = 0.08;
+    group.add(runeRing);
+
+    const sunCore = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.16, 14), goldMat);
+    group.add(sunCore);
 
     const spikes = new THREE.Group();
-    const coneGeo = new THREE.ConeGeometry(0.22, 0.85, 6);
-    for (const sx of [-0.52, 0.52]) {
-      for (const sz of [-0.52, 0.52]) {
-        const cone = new THREE.Mesh(coneGeo, spikeMat);
-        cone.position.set(sx, 0.42, sz);
-        spikes.add(cone);
-      }
+    const spearGeo = new THREE.ConeGeometry(0.15, 1.25, 6);
+    // Center spear + 6 ring spears
+    const centerSpear = new THREE.Mesh(spearGeo, spearMat);
+    centerSpear.position.set(0, 0.62, 0);
+    spikes.add(centerSpear);
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3;
+      const cone = new THREE.Mesh(spearGeo, spearMat);
+      cone.position.set(Math.cos(a) * 0.72, 0.56, Math.sin(a) * 0.72);
+      spikes.add(cone);
     }
-    spikes.position.y = -0.8;
+    spikes.position.y = -1.1;
     group.add(spikes);
 
     this.stageGroup.add(group);
     this.traps.push({
-      type: 'spikes',
+      type: 'sun_spikes',
       group,
       laneX,
       x,
       y,
       z,
-      radius: 1.15,
       phase,
       spikes,
       warnMat,
@@ -929,40 +1244,301 @@ export class GameEngine {
     });
   }
 
-  addSweepingBeam(laneX, z, length, speed) {
+  addBriarVineTrap(laneX, z, phase) {
     const x = pathCenterX(z) + laneX;
-    const y = pathSurfaceY(z) + 0.12;
+    const y = pathSurfaceY(z) + 0.08;
+    const yaw = Math.atan2(-pathSlopeX(z), -1);
     const group = new THREE.Group();
     group.position.set(x, y, z);
+    group.rotation.y = yaw;
 
-    const post = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.36, 0.45, 0.8, 10),
-      new THREE.MeshToonMaterial({ color: 0x262030, gradientMap: this.toonMap })
-    );
-    post.position.y = 0.4;
-    group.add(post);
+    const halfW = 3.2;
+    const budMat = new THREE.MeshToonMaterial({ color: 0x1e9e89, gradientMap: this.toonMap });
+    const magentaMat = new THREE.MeshToonMaterial({ color: 0xe6399b, gradientMap: this.toonMap });
+    const strandMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.4, 1.7, 1.5),
+      transparent: true,
+      opacity: 0.9,
+      toneMapped: false,
+    });
 
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.12, length, 8),
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(1.8, 0.35, 0.35),
-        toneMapped: false,
-      })
-    );
-    beam.rotation.z = Math.PI / 2;
-    beam.position.y = 0.52;
-    group.add(beam);
+    const buds = [];
+    for (const side of [-1, 1]) {
+      const bud = new THREE.Group();
+      bud.position.set(side * halfW, 0, 0);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.52, 0.65, 7), budMat);
+      base.position.y = 0.32;
+      bud.add(base);
+      const bulb = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), magentaMat);
+      bulb.position.y = 0.72;
+      bud.add(bulb);
+      group.add(bud);
+      buds.push(bud);
+    }
+
+    const vineLen = halfW * 2 - 0.2;
+    for (const yOff of [0.42, 0.62]) {
+      const vine = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, vineLen, 8), magentaMat);
+      vine.rotation.z = Math.PI / 2;
+      vine.position.y = yOff;
+      group.add(vine);
+    }
+
+    const thornGeo = new THREE.ConeGeometry(0.1, 0.32, 5);
+    for (let k = 0; k < 8; k++) {
+      const thorn = new THREE.Mesh(thornGeo, magentaMat);
+      const tx = -2.4 + (k / 7) * 4.8;
+      thorn.position.set(tx, 0.72, (k % 2 === 0 ? 1 : -1) * 0.1);
+      thorn.rotation.z = (k % 2 === 0 ? 1 : -1) * 0.35;
+      group.add(thorn);
+    }
+
+    const energyStrand = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, vineLen, 8), strandMat);
+    energyStrand.rotation.z = Math.PI / 2;
+    energyStrand.position.y = 0.52;
+    group.add(energyStrand);
 
     this.stageGroup.add(group);
     this.traps.push({
-      type: 'beam',
+      type: 'briar_vine',
       group,
+      laneX,
+      halfW,
       x,
-      y: y + 0.52,
+      y,
+      z,
+      phase,
+      buds,
+      energyStrand,
+      strandMat,
+    });
+  }
+
+  addArcaneBeamTrap(laneX, z, length, speed) {
+    const x = pathCenterX(z) + laneX;
+    const y = pathSurfaceY(z) + 0.08;
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+
+    const runeMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.5, 0.45, 1.6),
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const runeRing = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.55, 24), runeMat);
+    runeRing.rotation.x = -Math.PI / 2;
+    runeRing.position.y = 0.04;
+    group.add(runeRing);
+
+    const obelisk = new THREE.Group();
+    const crystalMat = new THREE.MeshToonMaterial({ color: 0x6b3fa0, gradientMap: this.toonMap });
+    const goldMat = new THREE.MeshToonMaterial({ color: 0xffd166, gradientMap: this.toonMap });
+
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 1.6, 6), crystalMat);
+    body.position.y = 1.05;
+    obelisk.add(body);
+
+    const topTip = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.6, 6), crystalMat);
+    topTip.position.y = 2.15;
+    obelisk.add(topTip);
+
+    const botTip = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.4, 6), crystalMat);
+    botTip.rotation.x = Math.PI;
+    botTip.position.y = 0.15;
+    obelisk.add(botTip);
+
+    for (const ry of [0.55, 1.55]) {
+      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.06, 6, 12), goldMat);
+      trim.rotation.x = Math.PI / 2;
+      trim.position.y = ry;
+      obelisk.add(trim);
+    }
+    group.add(obelisk);
+
+    const beamGroup = new THREE.Group();
+    const outerBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.14, length, 8),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(1.75, 0.38, 1.45),
+        toneMapped: false,
+      })
+    );
+    outerBeam.rotation.z = Math.PI / 2;
+    outerBeam.position.y = 0.56;
+    beamGroup.add(outerBeam);
+
+    const innerCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.06, length, 8),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.0, 1.8, 0.9),
+        toneMapped: false,
+      })
+    );
+    innerCore.rotation.z = Math.PI / 2;
+    innerCore.position.y = 0.56;
+    beamGroup.add(innerCore);
+    group.add(beamGroup);
+
+    this.stageGroup.add(group);
+    this.traps.push({
+      type: 'arcane_beam',
+      group,
+      obelisk,
+      beamGroup,
+      x,
+      y: y + 0.56,
       z,
       halfLen: length / 2,
       speed,
       angle: 0,
+    });
+  }
+
+  addIceSliderTrap(z, phase, speed) {
+    const x = pathCenterX(z);
+    const y = pathSurfaceY(z) + 0.08;
+    const yaw = Math.atan2(-pathSlopeX(z), -1);
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    group.rotation.y = yaw;
+
+    const grooveMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.35, 1.55, 1.9),
+      toneMapped: false,
+    });
+    const railMat = new THREE.MeshToonMaterial({ color: 0x1f4b7a, gradientMap: this.toonMap });
+    const iceMat = new THREE.MeshToonMaterial({ color: 0x56d8ff, gradientMap: this.toonMap });
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.6, 1.8, 2.0),
+      toneMapped: false,
+    });
+
+    const groove = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.1, 0.68), grooveMat);
+    groove.position.y = 0.02;
+    group.add(groove);
+
+    for (const rz of [-0.42, 0.42]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.16, 0.18), railMat);
+      rail.position.set(0, 0.06, rz);
+      group.add(rail);
+    }
+
+    const slider = new THREE.Group();
+    const block = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.25, 1.45), iceMat);
+    block.position.y = 0.7;
+    block.castShadow = true;
+    slider.add(block);
+
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), coreMat);
+    core.position.y = 0.7;
+    slider.add(core);
+
+    const spikeGeo = new THREE.ConeGeometry(0.18, 0.52, 5);
+    for (const sx of [-0.85, 0.85]) {
+      const sp = new THREE.Mesh(spikeGeo, iceMat);
+      sp.position.set(sx, 0.7, 0);
+      sp.rotation.z = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
+      slider.add(sp);
+    }
+    for (const sz of [-0.85, 0.85]) {
+      const sp = new THREE.Mesh(spikeGeo, iceMat);
+      sp.position.set(0, 0.7, sz);
+      sp.rotation.x = sz > 0 ? Math.PI / 2 : -Math.PI / 2;
+      slider.add(sp);
+    }
+    for (const [tx, tz] of [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]]) {
+      const sp = new THREE.Mesh(spikeGeo, iceMat);
+      sp.position.set(tx, 1.45, tz);
+      slider.add(sp);
+    }
+    group.add(slider);
+
+    this.stageGroup.add(group);
+    this.traps.push({
+      type: 'ice_slider',
+      group,
+      slider,
+      x,
+      y,
+      z,
+      phase,
+      speed,
+      curLane: 0,
+      frostCooldown: 0,
+    });
+  }
+
+  addLavaGeyserTrap(laneX, z, phase) {
+    const x = pathCenterX(z) + laneX;
+    const y = pathSurfaceY(z) + 0.08;
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+
+    const obsidianMat = new THREE.MeshToonMaterial({ color: 0x2a1b24, gradientMap: this.toonMap });
+    const warnMat = new THREE.MeshStandardMaterial({
+      color: 0xff6b2b,
+      emissive: 0xff4500,
+      emissiveIntensity: 0.7,
+    });
+
+    const crater = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.55, 0.42, 8), obsidianMat);
+    crater.position.y = 0.18;
+    group.add(crater);
+
+    for (let k = 0; k < 5; k++) {
+      const a = (k * Math.PI * 2) / 5;
+      const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), obsidianMat);
+      chunk.position.set(Math.cos(a) * 1.12, 0.28, Math.sin(a) * 1.12);
+      chunk.rotation.set(k, k * 0.7, 0);
+      group.add(chunk);
+    }
+
+    const lavaPool = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.82, 0.14, 12), warnMat);
+    lavaPool.position.y = 0.36;
+    group.add(lavaPool);
+
+    const plume = new THREE.Group();
+    plume.position.y = 0.15;
+
+    const outerGeo = new THREE.CylinderGeometry(0.55, 0.92, 4.4, 10);
+    outerGeo.translate(0, 2.2, 0);
+    const outerPlume = new THREE.Mesh(
+      outerGeo,
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(1.9, 0.65, 0.15),
+        transparent: true,
+        opacity: 0.9,
+        toneMapped: false,
+      })
+    );
+    plume.add(outerPlume);
+
+    const innerGeo = new THREE.CylinderGeometry(0.3, 0.56, 4.1, 8);
+    innerGeo.translate(0, 2.05, 0);
+    const innerPlume = new THREE.Mesh(
+      innerGeo,
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.0, 1.65, 0.45),
+        toneMapped: false,
+      })
+    );
+    plume.add(innerPlume);
+
+    plume.scale.set(1, 0.04, 1);
+    group.add(plume);
+
+    this.stageGroup.add(group);
+    this.traps.push({
+      type: 'lava_geyser',
+      group,
+      laneX,
+      x,
+      y,
+      z,
+      phase,
+      plume,
+      warnMat,
+      active: false,
     });
   }
 
@@ -1410,14 +1986,24 @@ export class GameEngine {
       this.sealRing.rotation.z += dt * 3.5;
     }
 
-    // Explorer joyful victory hop & raised arms
+    // Mage joyful victory hop & raised wand/arm
     const surfY = pathSurfaceY(this.playerPos.z) + 0.08;
     const hop = Math.abs(Math.sin(t * 7)) * 1.4;
     this.player.position.set(this.playerPos.x, surfY + hop, this.playerPos.z);
-    this.leftArm.rotation.x = -2.4;
-    this.rightArm.rotation.x = -2.4;
+    this.mageBody.rotation.z = 0;
+    this.mageBody.position.y = 0;
+    this.leftArm.rotation.x = -2.45;
+    this.leftArm.rotation.z = -0.22;
+    this.rightArm.rotation.x = -2.25;
+    this.rightArm.rotation.z = 0.22;
     this.leftLeg.rotation.x = Math.sin(t * 7) * 0.25;
     this.rightLeg.rotation.x = -Math.sin(t * 7) * 0.25;
+    this.cape.rotation.x = -0.44 - Math.sin(t * 14) * 0.12;
+    this.hoodTip.rotation.x = -0.26 - Math.sin(t * 16) * 0.1;
+    this.beltTail.rotation.x = -0.65 - Math.sin(t * 16) * 0.2;
+    this.beltTail.rotation.z = -0.58;
+    this.wandCrystal.rotation.y += dt * 8.5;
+    this.wandHalo.rotation.z += dt * 7.5;
     if (this.playerShadow) {
       this.playerShadow.visible = true;
       this.playerShadow.position.set(this.playerPos.x, surfY + 0.04, this.playerPos.z);
@@ -1624,6 +2210,7 @@ export class GameEngine {
     if (!this.active) return;
     this.elapsed += dt;
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
+    if (this.castAnimTimer > 0) this.castAnimTimer = Math.max(0, this.castAnimTimer - dt);
     if (this.jumpBuffer > 0) this.jumpBuffer -= dt;
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 2.2);
 
@@ -1758,21 +2345,47 @@ export class GameEngine {
     this.rimLight.position.set(this.playerPos.x + 16, this.playerPos.y + 12, this.playerPos.z - 22);
     this.rimLight.target.position.copy(this.playerPos);
 
-    // Update explorer character & cape animation
-    const roadYaw = Math.atan2(-pathSlopeX(this.playerPos.z), -1);
+    // Update title-page adventurer-mage character, hood, mantle, belt tail & crystal wand animation
+    const roadYaw = Math.atan2(pathSlopeX(this.playerPos.z), 1);
     this.player.position.copy(this.playerPos);
     this.player.rotation.y = roadYaw;
-    this.cape.rotation.x = 0.28 + Math.sin(this.elapsed * 11) * 0.08;
+
+    this.strafeLean = THREE.MathUtils.lerp(this.strafeLean, -mx * 0.14, Math.min(1, dt * 10));
+    this.mageBody.rotation.z = this.strafeLean;
+    this.headGroup.rotation.z = this.strafeLean * 0.45;
+
+    const strideFreq = slowing ? 8 : 15;
+    const strideAmp = slowing ? 0.35 : 0.55;
+    const flutterSpeed = slowing ? 8 : 13;
+    const airLift = this.grounded ? 0 : 0.24;
+
     if (this.grounded) {
-      const swing = Math.sin(this.elapsed * (slowing ? 8 : 15)) * (slowing ? 0.35 : 0.55);
+      const swing = Math.sin(this.elapsed * strideFreq) * strideAmp;
       this.leftLeg.rotation.x = swing;
       this.rightLeg.rotation.x = -swing;
       this.leftArm.rotation.x = -swing * 0.7;
+      this.leftArm.rotation.z = 0;
+      this.mageBody.position.y = Math.abs(Math.cos(this.elapsed * strideFreq)) * 0.045;
     } else {
       this.leftLeg.rotation.x *= 0.82;
       this.rightLeg.rotation.x *= 0.82;
       this.leftArm.rotation.x *= 0.82;
+      this.leftArm.rotation.z = -0.18;
+      this.mageBody.position.y *= 0.82;
     }
+
+    const castPulse = this.castAnimTimer > 0 ? Math.sin((this.castAnimTimer / 0.22) * Math.PI) : 0;
+    this.rightArm.rotation.x = -0.08 * Math.sin(this.elapsed * strideFreq) - castPulse * 0.48;
+    this.rightArm.rotation.z = 0;
+    this.wandCrystal.rotation.y += dt * (2.4 + castPulse * 10);
+    this.wandCrystal.scale.set(0.75 + castPulse * 0.25, 2.0 + castPulse * 0.45, 0.75 + castPulse * 0.25);
+    this.wandHalo.rotation.z += dt * (2.8 + castPulse * 12);
+    this.wandHalo.scale.setScalar(1.0 + castPulse * 0.4);
+
+    this.cape.rotation.x = -0.26 - airLift - Math.sin(this.elapsed * flutterSpeed) * 0.08;
+    this.hoodTip.rotation.x = -0.15 - airLift * 0.5 - Math.sin(this.elapsed * (flutterSpeed + 1)) * 0.06;
+    this.beltTail.rotation.x = -0.45 - airLift * 1.1 - Math.sin(this.elapsed * (flutterSpeed + 2)) * 0.18;
+    this.beltTail.rotation.z = -0.52 - Math.cos(this.elapsed * flutterSpeed) * 0.14;
 
     if (shadowY > -100) {
       this.playerShadow.visible = true;
@@ -1809,31 +2422,47 @@ export class GameEngine {
         this.traps.splice(i, 1);
         continue;
       }
-      if (t.type === 'spikes') {
+      if (t.type === 'sun_spikes') {
         const cycle = (this.elapsed + t.phase) % 3.2;
         if (cycle > 1.5 && cycle < 2.2) {
-          t.warnMat.emissiveIntensity = 1.2;
-          t.spikes.position.y = THREE.MathUtils.lerp(t.spikes.position.y, -0.45, dt * 10);
+          t.warnMat.emissiveIntensity = 1.3;
+          t.spikes.position.y = THREE.MathUtils.lerp(t.spikes.position.y, -0.52, dt * 10);
           t.active = false;
         } else if (cycle >= 2.2) {
-          t.warnMat.emissiveIntensity = 1.5;
-          t.spikes.position.y = THREE.MathUtils.lerp(t.spikes.position.y, 0.06, dt * 18);
+          t.warnMat.emissiveIntensity = 1.7;
+          t.spikes.position.y = THREE.MathUtils.lerp(t.spikes.position.y, 0.08, dt * 18);
           t.active = true;
         } else {
           t.warnMat.emissiveIntensity = 0.25;
-          t.spikes.position.y = THREE.MathUtils.lerp(t.spikes.position.y, -0.82, dt * 10);
+          t.spikes.position.y = THREE.MathUtils.lerp(t.spikes.position.y, -1.1, dt * 10);
           t.active = false;
         }
         if (t.active) {
           const dist = Math.hypot(this.playerPos.x - t.x, this.playerPos.z - t.z);
-          if (dist < t.radius && Math.abs(this.playerPos.y - t.y) < 0.85) {
-            this.damagePlayer(15, 'Hit Spike Trap');
-            this.playerVel.y = 7.0;
+          if (dist < 1.35 && this.playerPos.y < t.y + 1.05) {
+            this.damagePlayer(15, 'Hit Sun-Dial Spikes');
+            this.playerVel.y = 6.8;
           }
         }
-      } else if (t.type === 'beam') {
+      } else if (t.type === 'briar_vine') {
+        const pulse = Math.sin(this.elapsed * 6.5 + t.phase);
+        t.energyStrand.scale.set(1 + pulse * 0.25, 1, 1 + pulse * 0.25);
+        t.strandMat.opacity = 0.72 + pulse * 0.24;
+        for (const bud of t.buds) {
+          bud.rotation.z = pulse * 0.06;
+        }
+        if (
+          Math.abs(this.playerLaneX - t.laneX) < t.halfW &&
+          Math.abs(this.playerPos.z - t.z) < 0.72 &&
+          this.playerPos.y < t.y + 0.92
+        ) {
+          this.damagePlayer(15, 'Hit Briar Vine');
+          this.playerVel.y = 5.5;
+        }
+      } else if (t.type === 'arcane_beam') {
         t.angle += dt * t.speed;
-        t.group.rotation.y = t.angle;
+        t.beamGroup.rotation.y = t.angle;
+        t.obelisk.position.y = Math.sin(this.elapsed * 3.0) * 0.14;
         const dx = this.playerPos.x - t.x;
         const dz = this.playerPos.z - t.z;
         const cos = Math.cos(-t.angle);
@@ -1842,11 +2471,52 @@ export class GameEngine {
         const localZ = dx * sin + dz * cos;
         if (
           Math.abs(localX) < t.halfLen &&
-          Math.abs(localZ) < 0.5 &&
-          this.playerPos.y < t.y + 0.48 &&
-          this.playerPos.y > t.y - 0.8
+          Math.abs(localZ) < 0.52 &&
+          this.playerPos.y < t.y + 0.5 &&
+          this.playerPos.y > t.y - 0.85
         ) {
-          this.damagePlayer(15, 'Hit Sweeping Beam');
+          this.damagePlayer(15, 'Hit Arcane Beam');
+        }
+      } else if (t.type === 'ice_slider') {
+        t.curLane = Math.sin(this.elapsed * t.speed + t.phase) * 5.0;
+        t.slider.position.x = t.curLane;
+        t.frostCooldown -= dt;
+        if (t.frostCooldown <= 0 && Math.abs(t.z - this.playerPos.z) < 28) {
+          t.frostCooldown = 0.25;
+          const pPos = new THREE.Vector3();
+          t.slider.getWorldPosition(pPos);
+          pPos.y += 0.3;
+          this.spawnBurst(pPos, 0x7ce8ff, 3);
+        }
+        if (
+          Math.abs(this.playerLaneX - t.curLane) < 1.05 &&
+          Math.abs(this.playerPos.z - t.z) < 1.0 &&
+          this.playerPos.y < t.y + 1.35
+        ) {
+          this.damagePlayer(15, 'Hit Ice Crusher');
+          this.playerVel.y = 6.0;
+        }
+      } else if (t.type === 'lava_geyser') {
+        const cycle = (this.elapsed + t.phase) % 3.4;
+        if (cycle >= 1.5 && cycle < 2.3) {
+          t.warnMat.emissiveIntensity = 1.6 + Math.sin(this.elapsed * 22) * 0.6;
+          t.plume.scale.set(1, 0.22 + Math.sin(this.elapsed * 18) * 0.05, 1);
+          t.active = false;
+        } else if (cycle >= 2.3) {
+          t.warnMat.emissiveIntensity = 2.2;
+          const flicker = 0.95 + Math.sin(this.elapsed * 28) * 0.08;
+          t.plume.scale.set(1 + Math.sin(this.elapsed * 22) * 0.08, flicker, 1 + Math.cos(this.elapsed * 22) * 0.08);
+          t.active = true;
+        } else {
+          t.warnMat.emissiveIntensity = 0.45;
+          t.plume.scale.set(1, 0.04, 1);
+          t.active = false;
+        }
+        if (t.active) {
+          const dist = Math.hypot(this.playerPos.x - t.x, this.playerPos.z - t.z);
+          if (dist < 1.35 && this.playerPos.y < t.y + 4.4) {
+            this.damagePlayer(15, 'Hit Lava Geyser');
+          }
         }
       }
     }

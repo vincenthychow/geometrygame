@@ -59,11 +59,47 @@ html, body, #app, #canvas-wrap {
   backdrop-filter: blur(12px);
   border: 2px solid var(--accent);
   border-radius: 16px;
-  padding: 8px 14px;
+  padding: 9px 15px;
   box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 40%, transparent), var(--shadow);
   pointer-events: auto;
   max-width: min(96vw, 1000px);
+  transition: background 0.25s ease, border-color 0.25s ease, border-radius 0.25s ease;
 }
+
+.stage-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.realm-crest {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--gold);
+}
+
+.realm-crest svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.card-ornament {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.card-ornament.tl { top: -5px; left: -5px; }
+.card-ornament.tr { top: -5px; right: -5px; }
+.card-ornament.bl { bottom: -5px; left: -5px; }
+.card-ornament.br { bottom: -5px; right: -5px; }
 
 #stage-badge {
   display: flex;
@@ -276,13 +312,14 @@ html, body, #app, #canvas-wrap {
   position: absolute;
   top: 108px;
   right: 16px;
-  width: 204px;
+  width: 206px;
   background: var(--glass-bg);
   backdrop-filter: blur(12px);
   border: 2px solid var(--accent);
   border-radius: 15px;
-  padding: 10px;
+  padding: 11px;
   box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 35%, transparent), var(--shadow);
+  transition: background 0.25s ease, border-color 0.25s ease, border-radius 0.25s ease;
 }
 
 .seal-card-header {
@@ -292,7 +329,13 @@ html, body, #app, #canvas-wrap {
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.04em;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
+}
+
+.seal-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 #seal-status-text {
@@ -307,12 +350,18 @@ html, body, #app, #canvas-wrap {
   color: var(--gold);
 }
 
+.seal-frame-bezel {
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
 #seal-figure-frame {
   width: 100%;
   aspect-ratio: 1 / 1;
   background: var(--paper);
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  border-radius: 10px;
+  border: 2px solid rgba(31, 42, 46, 0.45);
+  border-radius: 9px;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -339,6 +388,233 @@ html, body, #app, #canvas-wrap {
   width: 0%;
   background: linear-gradient(90deg, var(--accent), var(--gold));
   transition: width 0.25s ease;
+}
+
+/* ================= PER-WORLD THEMED SEAL & SPELLING CARDS ================= */
+
+/* 1. Sky-Temple (Angles) — Sunlit Marble & Gilded Gold */
+[data-world-theme="sky-temple"] #top-bar,
+[data-world-theme="sky-temple"] #seal-card {
+  background: linear-gradient(150deg, rgba(66, 38, 14, 0.9), rgba(114, 66, 22, 0.84));
+  border: 2.5px solid #FFD166;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px rgba(255, 241, 194, 0.28), 0 0 26px rgba(255, 196, 70, 0.35), var(--shadow);
+}
+[data-world-theme="sky-temple"] .card-ornament {
+  background: linear-gradient(135deg, #FFF5C8, #F4A236);
+  border: 1.5px solid #6E3A10;
+  transform: rotate(45deg);
+  border-radius: 2px;
+}
+[data-world-theme="sky-temple"] #stage-num,
+[data-world-theme="sky-temple"] .seal-card-header {
+  font-family: 'Cinzel', Georgia, serif;
+}
+[data-world-theme="sky-temple"] .realm-crest { color: #FFD166; }
+[data-world-theme="sky-temple"] .seal-frame-bezel {
+  background: linear-gradient(135deg, #FFD166, #C4772E);
+  border-radius: 11px;
+}
+[data-world-theme="sky-temple"] .word-slot {
+  background: rgba(255, 232, 180, 0.13);
+  border-color: rgba(255, 209, 102, 0.45);
+}
+[data-world-theme="sky-temple"] .word-slot.filled {
+  background: #FFF9EB;
+  border-color: #FFD166;
+  color: #4A280A;
+  box-shadow: 0 0 10px rgba(255, 209, 102, 0.55);
+}
+[data-world-theme="sky-temple"] #seal-meter-fill {
+  background: linear-gradient(90deg, #E07A2F, #FFD166, #FFF3B0);
+}
+[data-world-theme="sky-temple"] .clear-card {
+  background: linear-gradient(160deg, rgba(56, 32, 12, 0.94), rgba(92, 52, 18, 0.92));
+  border-color: #FFD166;
+}
+
+/* 2. Crystal Grove (Triangles) — Bioluminescent Jade & Neon Magenta */
+[data-world-theme="crystal-grove"] #top-bar,
+[data-world-theme="crystal-grove"] #seal-card {
+  background: linear-gradient(150deg, rgba(7, 42, 40, 0.92), rgba(16, 70, 62, 0.85));
+  border: 2.5px solid #4EF2D2;
+  border-radius: 18px 5px 18px 5px;
+  box-shadow: inset 0 0 18px rgba(78, 242, 210, 0.16), 0 0 26px rgba(78, 242, 210, 0.32), var(--shadow);
+}
+[data-world-theme="crystal-grove"] .card-ornament {
+  background: linear-gradient(135deg, #FF70D9, #4EF2D2);
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+  width: 12px;
+  height: 12px;
+}
+[data-world-theme="crystal-grove"] .realm-crest { color: #4EF2D2; }
+[data-world-theme="crystal-grove"] #world-pill { color: #70FFE2; }
+[data-world-theme="crystal-grove"] .seal-frame-bezel {
+  background: linear-gradient(135deg, #4EF2D2, #E6399B);
+  border-radius: 14px 4px 14px 4px;
+}
+[data-world-theme="crystal-grove"] #seal-figure-frame { border-radius: 11px 3px 11px 3px; }
+[data-world-theme="crystal-grove"] .word-slot {
+  background: rgba(78, 242, 210, 0.1);
+  border-color: rgba(78, 242, 210, 0.42);
+  border-radius: 9px 3px 9px 3px;
+}
+[data-world-theme="crystal-grove"] .word-slot.filled {
+  background: #EEFFF9;
+  border-color: #FF70D9;
+  color: #0D3D35;
+  box-shadow: 0 0 12px rgba(78, 242, 210, 0.55);
+}
+[data-world-theme="crystal-grove"] .word-slot.given {
+  background: rgba(255, 112, 217, 0.22);
+  border-color: #FF70D9;
+  color: #FFB3EA;
+}
+[data-world-theme="crystal-grove"] #seal-meter-fill {
+  background: linear-gradient(90deg, #1E9E89, #4EF2D2, #FF70D9);
+}
+[data-world-theme="crystal-grove"] .clear-card {
+  background: linear-gradient(160deg, rgba(7, 38, 36, 0.94), rgba(18, 66, 58, 0.92));
+  border-color: #4EF2D2;
+}
+
+/* 3. Starlight Spire (Polygons) — Cosmic Velvet Indigo & Starlight Gold */
+[data-world-theme="starlight-spire"] #top-bar,
+[data-world-theme="starlight-spire"] #seal-card {
+  background:
+    radial-gradient(circle at 18% 24%, rgba(255, 229, 143, 0.14) 1px, transparent 2px),
+    radial-gradient(circle at 82% 72%, rgba(214, 184, 255, 0.18) 1.5px, transparent 2.5px),
+    linear-gradient(155deg, rgba(18, 12, 52, 0.94), rgba(48, 24, 96, 0.86));
+  border: 2.5px solid #C9A0FF;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px rgba(255, 214, 107, 0.3), 0 0 28px rgba(154, 108, 255, 0.42), var(--shadow);
+}
+[data-world-theme="starlight-spire"] .card-ornament {
+  background: #FFD66B;
+  clip-path: polygon(50% 0%, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0% 50%, 37% 37%);
+  width: 13px;
+  height: 13px;
+}
+[data-world-theme="starlight-spire"] #stage-num,
+[data-world-theme="starlight-spire"] .seal-card-header {
+  font-family: 'Cinzel', Georgia, serif;
+}
+[data-world-theme="starlight-spire"] .realm-crest { color: #FFD66B; }
+[data-world-theme="starlight-spire"] #world-pill { color: #E2C6FF; }
+[data-world-theme="starlight-spire"] .seal-frame-bezel {
+  background: linear-gradient(135deg, #FFD66B, #8B62EB);
+  border-radius: 12px;
+}
+[data-world-theme="starlight-spire"] .word-slot {
+  background: rgba(163, 112, 255, 0.14);
+  border-color: rgba(201, 160, 255, 0.45);
+}
+[data-world-theme="starlight-spire"] .word-slot.filled {
+  background: #F9F5FF;
+  border-color: #FFD66B;
+  color: #291859;
+  box-shadow: 0 0 12px rgba(214, 184, 255, 0.65);
+}
+[data-world-theme="starlight-spire"] #seal-meter-fill {
+  background: linear-gradient(90deg, #7D5BD6, #C9A0FF, #FFD66B);
+}
+[data-world-theme="starlight-spire"] .clear-card {
+  background: linear-gradient(160deg, rgba(20, 14, 54, 0.95), rgba(46, 24, 92, 0.92));
+  border-color: #C9A0FF;
+}
+
+/* 4. Frost Citadel (Solids) — Sharp Glacier Crystal & Aurora Cyan */
+[data-world-theme="frost-citadel"] #top-bar,
+[data-world-theme="frost-citadel"] #seal-card {
+  background: linear-gradient(160deg, rgba(12, 42, 78, 0.9), rgba(32, 92, 142, 0.82));
+  border: 2.5px solid #7CE8FF;
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 26px rgba(124, 232, 255, 0.36), var(--shadow);
+}
+[data-world-theme="frost-citadel"] .card-ornament {
+  background: #E0FBFF;
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+  width: 11px;
+  height: 11px;
+}
+[data-world-theme="frost-citadel"] .realm-crest { color: #A5F3FF; }
+[data-world-theme="frost-citadel"] #world-pill { color: #9CEEFF; }
+[data-world-theme="frost-citadel"] .seal-frame-bezel {
+  background: linear-gradient(135deg, #E0FBFF, #2E86DE);
+  border-radius: 5px;
+}
+[data-world-theme="frost-citadel"] #seal-figure-frame { border-radius: 3px; }
+[data-world-theme="frost-citadel"] .word-slot {
+  background: rgba(124, 232, 255, 0.14);
+  border-color: rgba(165, 232, 255, 0.5);
+  border-radius: 4px;
+}
+[data-world-theme="frost-citadel"] .word-slot.filled {
+  background: #F4FBFF;
+  border-color: #7CE8FF;
+  color: #103258;
+  box-shadow: 0 0 12px rgba(124, 232, 255, 0.65);
+}
+[data-world-theme="frost-citadel"] .word-slot.given {
+  background: rgba(124, 232, 255, 0.25);
+  border-color: #7CE8FF;
+  color: #DDFBFF;
+}
+[data-world-theme="frost-citadel"] #seal-meter-fill {
+  background: linear-gradient(90deg, #2E86DE, #7CE8FF, #72EFDD);
+}
+[data-world-theme="frost-citadel"] .clear-card {
+  background: linear-gradient(160deg, rgba(12, 38, 72, 0.94), rgba(28, 78, 122, 0.92));
+  border-color: #7CE8FF;
+}
+
+/* 5. Dragonfire Keep (Finale) — Forged Obsidian & Molten Gold */
+[data-world-theme="dragonfire-keep"] #top-bar,
+[data-world-theme="dragonfire-keep"] #seal-card {
+  background: linear-gradient(155deg, rgba(30, 10, 16, 0.94), rgba(70, 20, 26, 0.88));
+  border: 2.5px solid #FF6B35;
+  border-radius: 10px;
+  box-shadow: inset 0 0 18px rgba(255, 90, 30, 0.24), 0 0 28px rgba(255, 82, 60, 0.42), var(--shadow);
+}
+[data-world-theme="dragonfire-keep"] .card-ornament {
+  background: linear-gradient(135deg, #FFD166, #FF4500);
+  border: 1.5px solid #2A0D12;
+  transform: rotate(45deg);
+  border-radius: 1px;
+}
+[data-world-theme="dragonfire-keep"] #stage-num,
+[data-world-theme="dragonfire-keep"] .seal-card-header {
+  font-family: 'Cinzel', Georgia, serif;
+}
+[data-world-theme="dragonfire-keep"] .realm-crest { color: #FF9E44; }
+[data-world-theme="dragonfire-keep"] #world-pill { color: #FFB36B; }
+[data-world-theme="dragonfire-keep"] .seal-frame-bezel {
+  background: linear-gradient(135deg, #FFD166, #D93838);
+  border-radius: 8px;
+}
+[data-world-theme="dragonfire-keep"] #seal-figure-frame { border-radius: 6px; }
+[data-world-theme="dragonfire-keep"] .word-slot {
+  background: rgba(255, 107, 53, 0.14);
+  border-color: rgba(255, 158, 100, 0.48);
+  border-radius: 5px;
+}
+[data-world-theme="dragonfire-keep"] .word-slot.filled {
+  background: #FFF7EC;
+  border-color: #FF8E3C;
+  color: #451218;
+  box-shadow: 0 0 12px rgba(255, 158, 68, 0.65);
+}
+[data-world-theme="dragonfire-keep"] .word-slot.given {
+  background: rgba(255, 107, 53, 0.25);
+  border-color: #FF9E44;
+  color: #FFD166;
+}
+[data-world-theme="dragonfire-keep"] #seal-meter-fill {
+  background: linear-gradient(90deg, #D93838, #FF6B35, #FFD166);
+}
+[data-world-theme="dragonfire-keep"] .clear-card {
+  background: linear-gradient(160deg, rgba(32, 10, 16, 0.95), rgba(74, 22, 28, 0.92));
+  border-color: #FF6B35;
 }
 
 /* Bottom Action Controls */
