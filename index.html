@@ -33,6 +33,7 @@
           </div>
           <div id="word-bar-wrap">
             <div id="word-slots"></div>
+            <div id="boss-phase-banner" class="hidden">BOSS ARENA · DEFEAT &amp; SEAL THE GUARDIAN</div>
           </div>
           <div id="top-actions">
             <button id="btn-menu" class="hud-btn secondary" title="Stage Select (Esc)">Stages</button>
@@ -78,14 +79,48 @@
           <div id="feedback-toast" class="hidden"></div>
         </div>
 
+        <!-- Top-Center Boss Health Bar (Boss Arena only) -->
+        <div id="boss-hud" class="hidden">
+          <div class="boss-hud-header">
+            <span id="boss-name-label">BOSS GUARDIAN</span>
+            <span id="boss-hp-pct">100%</span>
+          </div>
+          <div class="boss-hp-track">
+            <div id="boss-hp-trail"></div>
+            <div id="boss-hp-fill"></div>
+          </div>
+        </div>
+
+        <!-- Bottom-Center Post-Boss Seal Typing Panel (leaves right-side Seal Card visible!) -->
+        <div id="seal-prompt-panel" class="hidden">
+          <div class="seal-prompt-badge">BOSS STAGGERED · INVOKE THE GEOMETRY SEAL</div>
+          <p class="seal-prompt-sub">
+            Inspect the <strong>Seal diagram on the right</strong> and type its exact geometry name to seal the boss (unlimited tries):
+          </p>
+          <div id="seal-pattern-hint" aria-hidden="true"></div>
+          <form id="seal-type-form" autocomplete="off">
+            <input
+              id="seal-type-input"
+              type="text"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="Type geometry figure name..."
+            />
+            <button type="submit" id="btn-cast-seal" class="primary-btn">SEAL BOSS ✦</button>
+          </form>
+          <div id="seal-type-error" class="hidden"></div>
+        </div>
+
         <!-- Bottom Action Buttons (Jump, Shoot, Hint) + Keybind Reminders -->
         <div id="bottom-controls">
-          <div class="controls-hint">
+          <div class="controls-hint" id="controls-hint">
             <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
             <span><kbd>S</kbd> / <kbd>↓</kbd> Slow Down</span>
             <span><kbd>Space</kbd> / <kbd>↑</kbd> Jump</span>
             <span><kbd>J</kbd> / <kbd>Click</kbd> Shoot</span>
-            <span><kbd>H</kbd> Hint (+3 Enemy Lv)</span>
+            <span><kbd>H</kbd> Hint (Max 3 · +3 Enemy Lv)</span>
           </div>
           <div class="action-buttons">
             <button id="btn-jump" class="action-btn jump-btn" type="button">
@@ -97,7 +132,7 @@
               <span class="btn-key">J / CLICK</span>
             </button>
             <button id="btn-hint" class="action-btn hint-btn" type="button">
-              <span class="btn-title">HINT (+1 Letter)</span>
+              <span class="btn-title" id="btn-hint-title">HINT (3/3)</span>
               <span class="btn-key">H · Enemy +3 Lv</span>
             </button>
           </div>
@@ -123,7 +158,7 @@
               <div class="rule-chip"><strong>Any Order:</strong> One letter reveals all matching slots; spaces &amp; <code>-</code> given</div>
               <div class="rule-chip"><strong>Health Drops:</strong> ~20% of foes drop +30% HP crystal heals</div>
               <div class="rule-chip warn"><strong>Wrong Letter:</strong> -10 HP &amp; strengthens enemies (+1 Lv)</div>
-              <div class="rule-chip warn"><strong>Hint:</strong> Reveals 1 letter, strengthens enemies +3 Lv</div>
+              <div class="rule-chip warn"><strong>Hint (Max 3):</strong> Reveals 1 letter, strengthens enemies +3 Lv</div>
               <div class="rule-chip danger"><strong>Pit Hazard:</strong> Crumbled gaps defeat you on fall!</div>
             </div>
           </header>

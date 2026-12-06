@@ -95,6 +95,46 @@ class SoundFX {
   lob() {
     this.tone(240, 0.14, 'sine', 0.08, 420);
   }
+
+  bossPortal() {
+    const notes = [330, 440, 554.37, 659.25, 880];
+    notes.forEach((n, i) => {
+      setTimeout(() => this.tone(n, 0.24, 'triangle', 0.12, n * 1.06), i * 85);
+    });
+  }
+
+  bossHit() {
+    this.tone(480, 0.09, 'triangle', 0.11, 210);
+    this.tone(140, 0.08, 'sine', 0.1, 95);
+  }
+
+  aoeWarn() {
+    this.tone(560, 0.14, 'sine', 0.1, 720);
+    setTimeout(() => this.tone(680, 0.16, 'triangle', 0.09, 860), 140);
+  }
+
+  aoeBoom() {
+    this.tone(145, 0.34, 'sawtooth', 0.14, 42);
+    this.tone(95, 0.38, 'triangle', 0.13, 38);
+  }
+
+  bossStagger() {
+    const notes = [640, 480, 320, 180];
+    notes.forEach((n, i) => {
+      setTimeout(() => this.tone(n, 0.2, 'sawtooth', 0.09, n * 0.8), i * 95);
+    });
+  }
+
+  bossSeal() {
+    const notes = [440, 554.37, 659.25, 880, 1174.66];
+    notes.forEach((n, i) => {
+      setTimeout(() => this.tone(n, 0.34, 'triangle', 0.13), i * 110);
+    });
+    setTimeout(() => {
+      this.tone(880, 0.55, 'sine', 0.11);
+      this.tone(1318.5, 0.55, 'sine', 0.09);
+    }, 520);
+  }
 }
 
 export const sfx = new SoundFX();

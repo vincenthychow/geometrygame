@@ -13,9 +13,112 @@ const AUTO_RUN_SPEED = 7.4;
 const SLOW_RUN_SPEED = 3.2;
 const STRAFE_SPEED = 11.2;
 const MAX_HP = 100;
+const MAX_HINTS = 3;
 const PATH_WIDTH = 15.2;
 const CHUNK_LEN = 16;
 const SLICE_LEN = 2.0;
+
+// Boss Arena constants
+const BOSS_MAX_HP = 500;
+const ARENA_HALF_W = 11.2;
+const ARENA_MIN_Z = -14.2;
+const ARENA_MAX_Z = 12.2;
+const ARENA_PLAYER_MAX_X = 10.0;
+const ARENA_PLAYER_MIN_Z = -5.6;
+const ARENA_PLAYER_MAX_Z = 11.0;
+const ARENA_MOVE_SPEED = 10.8;
+const BOSS_BASE_Z = -10.0;
+const BOSS_DIST_MIN = 4.8;
+const BOSS_DIST_MAX = 20.6;
+
+function normalizeSealTerm(str) {
+  return String(str || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[-_\s]+/g, ' ');
+}
+
+function pointInPolygon2D(px, pz, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i][0], zi = pts[i][1];
+    const xj = pts[j][0], zj = pts[j][1];
+    const intersect = (zi > pz) !== (zj > pz) && px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function clipPolygonToRect(pts, minX, maxX, minZ, maxZ) {
+  const clipEdge = (poly, isInside, intersect) => {
+    if (!poly.length) return [];
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const curr = poly[i];
+      const prev = poly[(i + poly.length - 1) % poly.length];
+      const currIn = isInside(curr);
+      const prevIn = isInside(prev);
+      if (currIn) {
+        if (!prevIn) out.push(intersect(prev, curr));
+        out.push(curr);
+      } else if (prevIn) {
+        out.push(intersect(prev, curr));
+      }
+    }
+    return out;
+  };
+
+  let res = pts;
+  res = clipEdge(
+    res,
+    (p) => p[0] >= minX,
+    (a, b) => {
+      const t = (minX - a[0]) / (b[0] - a[0] || 1e-9);
+      return [minX, a[1] + t * (b[1] - a[1])];
+    }
+  );
+  res = clipEdge(
+    res,
+    (p) => p[0] <= maxX,
+    (a, b) => {
+      const t = (maxX - a[0]) / (b[0] - a[0] || 1e-9);
+      return [maxX, a[1] + t * (b[1] - a[1])];
+    }
+  );
+  res = clipEdge(
+    res,
+    (p) => p[1] >= minZ,
+    (a, b) => {
+      const t = (minZ - a[1]) / (b[1] - a[1] || 1e-9);
+      return [a[0] + t * (b[0] - a[0]), minZ];
+    }
+  );
+  res = clipEdge(
+    res,
+    (p) => p[1] <= maxZ,
+    (a, b) => {
+      const t = (maxZ - a[1]) / (b[1] - a[1] || 1e-9);
+      return [a[0] + t * (b[0] - a[0]), maxZ];
+    }
+  );
+
+  // Deduplicate near-identical consecutive vertices for clean ShapeGeometry triangulation
+  const clean = [];
+  for (const p of res) {
+    const prev = clean[clean.length - 1];
+    if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) > 1e-3) {
+      clean.push(p);
+    }
+  }
+  if (clean.length > 1) {
+    const first = clean[0];
+    const last = clean[clean.length - 1];
+    if (Math.hypot(first[0] - last[0], first[1] - last[1]) <= 1e-3) {
+      clean.pop();
+    }
+  }
+  return clean.length >= 3 ? clean : pts;
+}
 
 // Smooth winding & gently hilly path functions
 function pathCenterX(z) {
@@ -81,19 +184,34 @@ export class GameEngine {
 
     // Input state
     this.keys = {};
+    this.pointerShooting = false;
     this.jumpBuffer = 0;
     this.shootCooldown = 0;
     this.castAnimTimer = 0;
     this.strafeLean = 0;
     this.playerBoltColor = new THREE.Color(0.55, 1.82, 2.0);
 
-    // Game state
+    // Game state & phase machine: 'runner' | 'boss_transition' | 'boss_fight' | 'boss_seal_prompt' | 'boss_sealing_anim'
     this.active = false;
+    this.phase = 'runner';
     this.celebrating = false;
     this.celebrationTimer = 0;
     this.celebrationBurstDone = false;
     this.celebrationRings = [];
     this.pendingClearPayload = null;
+    this.bossTransitionTimer = 0;
+    this.bossArenaGroup = null;
+    this.boss = null;
+    this.bossBolts = [];
+    this.bossAoeZones = [];
+    this.healCarriers = [];
+    this.arenaHealthDrops = [];
+    this.healCarrierTimer = 8.5;
+    this.bossSealRings = [];
+    this.bossSealingTimer = 0;
+    this.bossSealingBurstDone = false;
+    this.bossStaggerRing = null;
+    this.lastHudShotsAtDist = -1;
     this.stage = null;
     this.world = null;
     this.requiredTiles = [];
@@ -572,16 +690,38 @@ export class GameEngine {
 
     window.addEventListener('keydown', (e) => {
       if (!this.active) return;
+      if (
+        this.phase === 'boss_seal_prompt' ||
+        (document.activeElement && document.activeElement.tagName === 'INPUT')
+      ) {
+        return;
+      }
       this.keys[e.code] = true;
-      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
-        e.preventDefault();
-        this.triggerJump();
-      } else if (e.code === 'KeyJ' || e.code === 'KeyF') {
-        e.preventDefault();
-        this.triggerShoot();
-      } else if (e.code === 'KeyH') {
-        e.preventDefault();
-        this.triggerHint();
+      if (this.phase === 'runner') {
+        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+          e.preventDefault();
+          this.triggerJump();
+        } else if (e.code === 'KeyJ' || e.code === 'KeyF') {
+          e.preventDefault();
+          this.triggerShoot();
+        } else if (e.code === 'KeyH') {
+          e.preventDefault();
+          this.triggerHint();
+        }
+      } else if (this.phase === 'boss_fight') {
+        if (
+          e.code === 'ArrowUp' ||
+          e.code === 'ArrowDown' ||
+          e.code === 'ArrowLeft' ||
+          e.code === 'ArrowRight' ||
+          e.code === 'Space'
+        ) {
+          e.preventDefault();
+        }
+        if (e.code === 'KeyJ' || e.code === 'KeyF') {
+          e.preventDefault();
+          this.triggerShoot();
+        }
       }
     });
 
@@ -589,22 +729,36 @@ export class GameEngine {
       this.keys[e.code] = false;
     });
 
+    window.addEventListener('blur', () => {
+      this.keys = {};
+      this.pointerShooting = false;
+    });
+
     this.renderer.domElement.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
-      if (e.button === 0) this.triggerShoot();
+      if (this.phase !== 'runner' && this.phase !== 'boss_fight') return;
+      if (e.button === 0) {
+        this.pointerShooting = true;
+        this.triggerShoot();
+      }
+    });
+
+    window.addEventListener('pointerup', () => {
+      this.pointerShooting = false;
     });
   }
 
   triggerJump() {
-    if (!this.active) return;
+    if (!this.active || this.phase !== 'runner') return;
     this.jumpBuffer = 0.14;
   }
 
   /**
-   * Playable character ONLY aims straight ahead along the path!
+   * Playable character ONLY aims straight ahead along the path (or straight Up in Boss Arena)!
    */
   triggerShoot() {
     if (!this.active || this.shootCooldown > 0) return;
+    if (this.phase !== 'runner' && this.phase !== 'boss_fight') return;
     this.shootCooldown = 0.2;
     this.castAnimTimer = 0.22;
     sfx.shoot();
@@ -616,6 +770,35 @@ export class GameEngine {
         toneMapped: false,
       })
     );
+
+    if (this.phase === 'boss_fight') {
+      const startX = this.playerPos.x + 0.18;
+      const startZ = this.playerPos.z - 0.65;
+      boltMesh.position.set(startX, 0.85, startZ);
+      this.stageGroup.add(boltMesh);
+
+      const distToBoss = this.boss
+        ? Math.hypot(this.playerPos.x - this.boss.x, this.playerPos.z - this.boss.z)
+        : BOSS_DIST_MAX;
+      const distU = THREE.MathUtils.clamp(
+        (distToBoss - BOSS_DIST_MIN) / (BOSS_DIST_MAX - BOSS_DIST_MIN),
+        0,
+        1
+      );
+
+      this.playerBolts.push({
+        mesh: boltMesh,
+        arena: true,
+        x: startX,
+        y: 0.85,
+        z: startZ,
+        speedZ: 34,
+        life: 1.4,
+        distU,
+      });
+      return;
+    }
+
     const startZ = this.playerPos.z - 0.6;
     const relY = Math.max(0.75, this.playerPos.y - pathSurfaceY(this.playerPos.z) + 0.72);
     boltMesh.position.set(pathCenterX(startZ) + this.playerLaneX + 0.24, pathSurfaceY(startZ) + relY, startZ);
@@ -623,6 +806,7 @@ export class GameEngine {
 
     this.playerBolts.push({
       mesh: boltMesh,
+      arena: false,
       laneX: this.playerLaneX + 0.24,
       relY,
       z: startZ,
@@ -643,7 +827,12 @@ export class GameEngine {
   }
 
   triggerHint() {
-    if (!this.active) return;
+    if (!this.active || this.phase !== 'runner') return;
+    if (this.hintsUsed >= MAX_HINTS) {
+      sfx.wrong();
+      this.cb.onToast(`Maximum ${MAX_HINTS} hints used for this stage!`, 'bad');
+      return;
+    }
     const nextIdx = this.collectedMask.findIndex((done) => !done);
     if (nextIdx === -1) return;
 
@@ -656,11 +845,12 @@ export class GameEngine {
     this.spawnSealBeam(this.playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)));
     this.applyEnemyStrengthVisuals();
     const mult = count > 1 ? ` (×${count})` : '';
-    this.cb.onToast(`HINT: Revealed "${revealed}"${mult} — Enemies strengthened +3 Lv!`, 'bad');
+    const left = Math.max(0, MAX_HINTS - this.hintsUsed);
+    this.cb.onToast(`HINT: Revealed "${revealed}"${mult} (${left}/${MAX_HINTS} left) — Enemies +3 Lv!`, 'bad');
     this.emitHud();
 
     if (this.isAllCollected()) {
-      this.handleStageClear();
+      this.enterBossTransition();
     }
   }
 
@@ -703,12 +893,27 @@ export class GameEngine {
     this.invulnTimer = 0;
     this.elapsed = 0;
     this.screenShake = 0;
+    this.phase = 'runner';
     this.celebrating = false;
     this.celebrationTimer = 0;
     this.celebrationBurstDone = false;
     this.celebrationRings = [];
     this.pendingClearPayload = null;
+    this.bossTransitionTimer = 0;
+    this.bossArenaGroup = null;
+    this.boss = null;
+    this.bossBolts = [];
+    this.bossAoeZones = [];
+    this.healCarriers = [];
+    this.arenaHealthDrops = [];
+    this.healCarrierTimer = 8.5;
+    this.bossSealRings = [];
+    this.bossSealingTimer = 0;
+    this.bossSealingBurstDone = false;
+    this.bossStaggerRing = null;
+    this.lastHudShotsAtDist = -1;
     this.keys = {};
+    this.pointerShooting = false;
     this.jumpBuffer = 0;
     this.shootCooldown = 0;
     this.castAnimTimer = 0;
@@ -786,9 +991,19 @@ export class GameEngine {
 
   stop() {
     this.active = false;
+    this.phase = 'runner';
     this.celebrating = false;
     this.pendingClearPayload = null;
+    this.boss = null;
+    this.bossArenaGroup = null;
+    this.bossBolts = [];
+    this.bossAoeZones = [];
+    this.healCarriers = [];
+    this.arenaHealthDrops = [];
+    this.bossSealRings = [];
+    this.bossStaggerRing = null;
     this.keys = {};
+    this.pointerShooting = false;
   }
 
   // ==================== PAINTED PANORAMIC SKY & AMBIENT PARTICLES ====================
@@ -1871,6 +2086,7 @@ export class GameEngine {
 
   damagePlayer(amount, reasonText) {
     if (this.invulnTimer > 0 || !this.active) return;
+    if (this.phase !== 'runner' && this.phase !== 'boss_fight') return;
     this.hp = Math.max(0, this.hp - amount);
     this.invulnTimer = 1.0;
     this.screenShake = 0.42;
@@ -1880,8 +2096,11 @@ export class GameEngine {
     this.emitHud();
 
     if (this.hp <= 0) {
+      const wasBoss = this.phase === 'boss_fight';
+      const bossName = this.stage && this.stage.boss ? this.stage.boss.name : '';
       this.active = false;
-      this.cb.onGameOver('hp');
+      this.pointerShooting = false;
+      this.cb.onGameOver(wasBoss ? 'boss' : 'hp', bossName);
     }
   }
 
@@ -2066,6 +2285,15 @@ export class GameEngine {
       this.sealRing.material.color.copy(col);
     }
 
+    let bossHud = null;
+    if (this.boss && this.stage && this.stage.boss) {
+      bossHud = {
+        name: this.stage.boss.name,
+        hp: this.boss.hp,
+        maxHp: this.boss.maxHp,
+      };
+    }
+
     this.cb.onHudUpdate({
       stage: this.stage,
       world: this.world,
@@ -2074,7 +2302,11 @@ export class GameEngine {
       hp: this.hp,
       maxHp: MAX_HP,
       enemyLevel: this.enemyLevel,
+      hintsUsed: this.hintsUsed,
+      maxHints: MAX_HINTS,
       progress,
+      phase: this.phase,
+      bossHud,
     });
   }
 
@@ -2865,7 +3097,7 @@ export class GameEngine {
           this.cb.onToast(`Collected "${d.char}"${mult} — Seal strengthened!`, 'good');
           this.emitHud();
           if (this.isAllCollected()) {
-            this.handleStageClear();
+            this.enterBossTransition();
             return;
           }
         } else if (isPartOfWord) {
@@ -2933,13 +3165,1450 @@ export class GameEngine {
     }
   }
 
+  // ==================== BOSS ARENA TRANSITION, FIGHT & SEALING FINALE ====================
+
+  enterBossTransition() {
+    if (this.phase !== 'runner') return;
+    this.phase = 'boss_transition';
+    this.bossTransitionTimer = 0;
+    this.pointerShooting = false;
+    this.keys = {};
+    sfx.bossPortal();
+
+    // Dissolve remaining runner enemies & hazards into magical sparkles
+    for (const en of this.enemies) {
+      this.spawnBurst(en.mesh.position, this.world.glowColor, 12);
+      this.stageGroup.remove(en.mesh);
+      this.stageGroup.remove(en.auraRing);
+    }
+    this.enemies = [];
+
+    for (const b of this.playerBolts) this.stageGroup.remove(b.mesh);
+    this.playerBolts = [];
+    for (const b of this.enemyBolts) this.stageGroup.remove(b.mesh);
+    this.enemyBolts = [];
+    for (const sw of this.shockwaves) this.stageGroup.remove(sw.mesh);
+    this.shockwaves = [];
+    for (const lp of this.lobProjectiles) {
+      this.stageGroup.remove(lp.mesh);
+      this.stageGroup.remove(lp.warnRing);
+    }
+    this.lobProjectiles = [];
+    for (const d of this.letterDrops) this.stageGroup.remove(d.mesh);
+    this.letterDrops = [];
+    for (const h of this.healthDrops) this.stageGroup.remove(h.mesh);
+    this.healthDrops = [];
+
+    // Dramatic realm portal rings & fireworks around the mage
+    const pPos = this.playerPos.clone().add(new THREE.Vector3(0, 1.0, 0));
+    this.spawnCelebrationFireworks(pPos, 28);
+    this.spawnCelebrationRing(this.playerPos.clone().add(new THREE.Vector3(0, 0.3, 0)), this.world.glowColor, 7.2, false);
+    this.spawnCelebrationRing(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, -3.5)), 0xffd166, 8.2, true);
+
+    const bossName = this.stage && this.stage.boss ? this.stage.boss.name : 'Realm Guardian';
+    this.cb.onToast(`All Letters Collected! Entering Boss Arena: ${bossName}!`, 'good');
+    this.emitHud();
+  }
+
+  updateBossTransition(dt) {
+    this.bossTransitionTimer += dt;
+    this.elapsed += dt;
+    const t = this.bossTransitionTimer;
+
+    // Mage levitates & raises wand into the portal glow
+    const surfY = pathSurfaceY(this.playerPos.z) + 0.08;
+    const lift = Math.sin(Math.min(1, t / 1.5) * Math.PI) * 1.4;
+    this.player.position.set(this.playerPos.x, surfY + lift, this.playerPos.z);
+    this.player.visible = true;
+    this.leftArm.rotation.x = -2.1;
+    this.rightArm.rotation.x = -2.2;
+    this.wandCrystal.rotation.y += dt * 9.0;
+    this.wandHalo.rotation.z += dt * 8.0;
+    if (this.playerShadow) {
+      this.playerShadow.visible = true;
+      this.playerShadow.position.set(this.playerPos.x, surfY + 0.04, this.playerPos.z);
+    }
+
+    if (this.sealRing) {
+      this.sealRing.rotation.z += dt * 4.0;
+    }
+
+    // Pull camera smoothly upward to preview the warp
+    const camZ = this.playerPos.z + 9.0 + t * 2.5;
+    this.camera.position.lerp(
+      new THREE.Vector3(this.playerPos.x, surfY + 5.5 + t * 4.5, camZ),
+      Math.min(1, dt * 4.5)
+    );
+    this.camera.lookAt(this.playerPos.x, surfY + 1.8, this.playerPos.z - 8);
+
+    this.updateSharedEffects(dt);
+
+    if (t >= 1.55) {
+      this.enterBossArena();
+    }
+  }
+
+  enterBossArena() {
+    this.phase = 'boss_fight';
+    this.keys = {};
+    this.pointerShooting = false;
+    this.invulnTimer = 0.6;
+    this.shootCooldown = 0;
+
+    // Clear runner chunks, traps & any previous boss arena objects cleanly
+    for (const c of this.chunks) this.stageGroup.remove(c.group);
+    this.chunks = [];
+    for (const tr of this.traps) this.stageGroup.remove(tr.group);
+    this.traps = [];
+    for (const r of this.celebrationRings) this.stageGroup.remove(r.mesh);
+    this.celebrationRings = [];
+    for (const p of this.particles) this.stageGroup.remove(p.mesh);
+    this.particles = [];
+    for (const b of this.playerBolts) this.stageGroup.remove(b.mesh);
+    this.playerBolts = [];
+    for (const eb of this.bossBolts) this.stageGroup.remove(eb.mesh);
+    this.bossBolts = [];
+    for (const aoe of this.bossAoeZones) this.stageGroup.remove(aoe.group);
+    this.bossAoeZones = [];
+    for (const hc of this.healCarriers) this.stageGroup.remove(hc.mesh);
+    this.healCarriers = [];
+    for (const hd of this.arenaHealthDrops) this.stageGroup.remove(hd.mesh);
+    this.arenaHealthDrops = [];
+    for (const sr of this.bossSealRings) this.stageGroup.remove(sr.mesh);
+    this.bossSealRings = [];
+    if (this.bossStaggerRing) {
+      this.stageGroup.remove(this.bossStaggerRing);
+      this.bossStaggerRing = null;
+    }
+    if (this.boss) {
+      this.stageGroup.remove(this.boss.mesh);
+      this.stageGroup.remove(this.boss.auraRing);
+      this.boss = null;
+    }
+    if (this.bossArenaGroup) {
+      this.stageGroup.remove(this.bossArenaGroup);
+      this.bossArenaGroup = null;
+    }
+
+    this.healCarrierTimer = 7.5 + Math.random() * 3.0;
+    this.lastHudShotsAtDist = -1;
+
+    // Build flat, grand enclosed Boss Arena centered at (0, 0, -1)
+    this.buildBossArenaMesh();
+
+    // Reposition sky & ambient particles cleanly around the Boss Arena
+    if (this.skyGroup) {
+      this.skyGroup.position.set(0, 0, -2);
+    }
+    for (const ap of this.ambientParticles) {
+      ap.mesh.position.set(
+        (Math.random() - 0.5) * 34,
+        1.0 + Math.random() * 11,
+        -18 + Math.random() * 32
+      );
+    }
+
+    // Float 3D Seal Monument high in the upper-right sky backdrop, ready for sealing finale
+    if (this.sealGroup) {
+      this.sealGroup.position.set(14.5, 6.2, -14.5);
+      this.sealGroup.scale.setScalar(0.85);
+      this.sealGroup.rotation.set(0, -0.35, 0);
+    }
+
+    // Place player at bottom-center of the Boss Arena facing straight UP (-Z)
+    this.playerPos.set(0, 0.08, 9.8);
+    this.playerVel.set(0, 0, 0);
+    this.grounded = true;
+    this.wasGrounded = true;
+    this.player.visible = true;
+    this.player.position.copy(this.playerPos);
+    this.player.rotation.set(0, 0, 0);
+    this.mageBody.position.set(0, 0, 0);
+    this.mageBody.rotation.set(0, 0, 0);
+    this.leftArm.rotation.set(0, 0, 0);
+    this.rightArm.rotation.set(0, 0, 0);
+
+    // Spawn the Stage Boss (~3x width x ~2x height = ~6x regular enemy size)
+    this.spawnStageBoss();
+
+    // Frame the full Boss Arena from an elevated overhead angle
+    this.camera.position.set(0, 22.8, 19.8);
+    this.camera.lookAt(0, 0.5, -2.0);
+
+    // Entrance burst at boss position
+    this.spawnCelebrationFireworks(new THREE.Vector3(0, 2.4, BOSS_BASE_Z), 24);
+    this.spawnCelebrationRing(new THREE.Vector3(0, 0.16, BOSS_BASE_Z), this.world.glowColor, 6.5, false);
+
+    this.emitHud();
+  }
+
+  retryBossArena() {
+    if (!this.stage) return;
+    this.hp = MAX_HP;
+    this.collectedMask = this.requiredTiles.map(() => true);
+    this.active = true;
+    this.celebrating = false;
+    this.pendingClearPayload = null;
+    this.screenShake = 0;
+    this.enterBossArena();
+    this.invulnTimer = 0.85;
+    this.cb.onToast('Boss Arena Restarted — Full HP Restored!', 'good');
+  }
+
+  buildBossArenaMesh() {
+    const arena = new THREE.Group();
+    const fullW = ARENA_HALF_W * 2;
+    const fullLen = ARENA_MAX_Z - ARENA_MIN_Z;
+    const midZ = (ARENA_MIN_Z + ARENA_MAX_Z) / 2;
+
+    // Massive floating base slab & under-hull
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(fullW + 1.2, 1.8, fullLen + 1.2), this.chunkMats.body);
+    hull.position.set(0, -0.95, midZ);
+    hull.receiveShadow = true;
+    arena.add(hull);
+
+    const under = new THREE.Mesh(new THREE.BoxGeometry(fullW * 0.78, 1.6, fullLen * 0.78), this.chunkMats.trim);
+    under.position.set(0, -2.55, midZ);
+    arena.add(under);
+
+    // Top patterned arena tiles
+    const floorBase = new THREE.Mesh(new THREE.BoxGeometry(fullW + 0.2, 0.16, fullLen + 0.2), this.chunkMats.stoneB);
+    floorBase.position.set(0, -0.05, midZ);
+    floorBase.receiveShadow = true;
+    arena.add(floorBase);
+
+    const cols = 10;
+    const rows = 12;
+    const stepX = fullW / cols;
+    const stepZ = fullLen / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if ((r + c) % 2 !== 0) continue;
+        const tile = new THREE.Mesh(
+          new THREE.BoxGeometry(stepX * 0.9, 0.08, stepZ * 0.9),
+          this.chunkMats.stoneA
+        );
+        tile.position.set(
+          -ARENA_HALF_W + stepX * (c + 0.5),
+          0.01,
+          ARENA_MIN_Z + stepZ * (r + 0.5)
+        );
+        tile.receiveShadow = true;
+        arena.add(tile);
+      }
+    }
+
+    // Glowing arena boundary trim rails
+    const railMat = this.chunkMats.glowAccent;
+    const railH = 0.24;
+    const northRail = new THREE.Mesh(new THREE.BoxGeometry(fullW + 0.8, railH, 0.45), railMat);
+    northRail.position.set(0, 0.12, ARENA_MIN_Z - 0.1);
+    const southRail = new THREE.Mesh(new THREE.BoxGeometry(fullW + 0.8, railH, 0.45), railMat);
+    southRail.position.set(0, 0.12, ARENA_MAX_Z + 0.1);
+    const westRail = new THREE.Mesh(new THREE.BoxGeometry(0.45, railH, fullLen + 0.8), railMat);
+    westRail.position.set(-ARENA_HALF_W - 0.1, 0.12, midZ);
+    const eastRail = new THREE.Mesh(new THREE.BoxGeometry(0.45, railH, fullLen + 0.8), railMat);
+    eastRail.position.set(ARENA_HALF_W + 0.1, 0.12, midZ);
+    arena.add(northRail, southRail, westRail, eastRail);
+
+    // Subtle glowing divider marking the Boss's upper sanctum (closest player approach line)
+    const sanctumLine = new THREE.Mesh(
+      new THREE.PlaneGeometry(fullW - 0.6, 0.18),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(this.world.glowColor).multiplyScalar(1.3),
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      })
+    );
+    sanctumLine.rotation.x = -Math.PI / 2;
+    sanctumLine.position.set(0, 0.06, ARENA_PLAYER_MIN_Z - 0.55);
+    arena.add(sanctumLine);
+
+    // Center sealing rune emblem inlaid subtly on the floor
+    const centerEmblem = new THREE.Mesh(
+      new THREE.RingGeometry(2.6, 2.88, 36),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(this.world.glowColor),
+        transparent: true,
+        opacity: 0.32,
+        side: THREE.DoubleSide,
+      })
+    );
+    centerEmblem.rotation.x = -Math.PI / 2;
+    centerEmblem.position.set(0, 0.055, 2.4);
+    arena.add(centerEmblem);
+
+    // 6 ornate perimeter pillars framing the Boss Arena
+    const pillarPositions = [
+      [-ARENA_HALF_W - 0.5, ARENA_MIN_Z],
+      [ARENA_HALF_W + 0.5, ARENA_MIN_Z],
+      [-ARENA_HALF_W - 0.6, -1.5],
+      [ARENA_HALF_W + 0.6, -1.5],
+      [-ARENA_HALF_W - 0.5, ARENA_MAX_Z],
+      [ARENA_HALF_W + 0.5, ARENA_MAX_Z],
+    ];
+    for (const [px, pz] of pillarPositions) {
+      const pil = new THREE.Group();
+      pil.position.set(px, 0, pz);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.65, 3.6, 8), this.chunkMats.stoneB);
+      col.position.y = 1.8;
+      col.castShadow = true;
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.35, 1.3), this.chunkMats.trim);
+      cap.position.y = 3.7;
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), this.chunkMats.glowAccent);
+      gem.position.y = 4.55;
+      pil.add(col, cap, gem);
+      arena.add(pil);
+    }
+
+    this.bossArenaGroup = arena;
+    this.stageGroup.add(arena);
+  }
+
+  spawnStageBoss() {
+    const cfg = this.stage.boss;
+    const g = new THREE.Group();
+    const tex = this.getSpriteTexture(cfg.sprite);
+    const spriteMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      alphaTest: 0.05,
+      side: THREE.DoubleSide,
+    });
+    // ~3x regular enemy width (~6.4) x ~2x regular enemy height (~4.27) = ~6x regular enemy size
+    const spriteMesh = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 4.27), spriteMat);
+    g.add(spriteMesh);
+
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(this.world.glowColor).multiplyScalar(1.35),
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const auraRing = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.0, 36), auraMat);
+    auraRing.rotation.x = -Math.PI / 2;
+    auraRing.scale.set(3.0, 2.0, 1);
+    auraRing.position.set(0, 0.08, BOSS_BASE_Z);
+    this.stageGroup.add(auraRing);
+
+    g.position.set(0, 2.3, BOSS_BASE_Z);
+    this.stageGroup.add(g);
+
+    this.boss = {
+      cfg,
+      mesh: g,
+      spriteMesh,
+      spriteMat,
+      auraRing,
+      auraMat,
+      x: 0,
+      y: 2.3,
+      z: BOSS_BASE_Z,
+      prevX: 0,
+      hp: BOSS_MAX_HP,
+      maxHp: BOSS_MAX_HP,
+      age: 0,
+      attackTimer: 1.5,
+      consecutiveAoe: 0,
+      flashTimer: 0,
+      scaleBounce: 1.0,
+    };
+  }
+
+  updateBossLocus(dt, channelingAoe = false) {
+    const boss = this.boss;
+    // Hold nearly stationary while channeling an AOE so the attack stays planted right on the boss
+    boss.age += dt * (channelingAoe ? 0.06 : 1.0);
+    boss.prevX = boss.x;
+    const t = boss.age;
+    const locus = boss.cfg.locus || 'figure8';
+
+    if (locus === 'figure8') {
+      boss.x = Math.sin(t * 1.12) * 6.8;
+      boss.z = BOSS_BASE_Z + Math.sin(t * 2.24) * 1.45;
+    } else if (locus === 'u_arc') {
+      boss.x = Math.sin(t * 1.04) * 7.0;
+      boss.z = BOSS_BASE_Z - 0.5 + Math.cos(t * 2.08) * 1.35;
+    } else if (locus === 'ellipse') {
+      boss.x = Math.cos(t * 1.08) * 6.8;
+      boss.z = BOSS_BASE_Z + Math.sin(t * 1.08) * 1.45;
+    } else if (locus === 'pendulum') {
+      boss.x = Math.sin(t * 1.12) * 6.9;
+      boss.z = BOSS_BASE_Z - 0.75 + Math.pow(Math.cos(t * 1.12), 2) * 1.85;
+    } else {
+      // serpentine
+      boss.x = Math.sin(t * 0.98) * 7.0;
+      boss.z = BOSS_BASE_Z + Math.sin(t * 2.94) * 1.25;
+    }
+
+    boss.y = 2.35 + Math.sin(this.elapsed * 2.4) * 0.22;
+    boss.mesh.position.set(boss.x, boss.y, boss.z);
+    boss.mesh.quaternion.copy(this.camera.quaternion);
+
+    const vx = (boss.x - boss.prevX) / Math.max(0.001, dt);
+    boss.spriteMesh.rotation.z = THREE.MathUtils.lerp(
+      boss.spriteMesh.rotation.z,
+      THREE.MathUtils.clamp(-vx * 0.018, -0.14, 0.14),
+      Math.min(1, dt * 8)
+    );
+    boss.scaleBounce = THREE.MathUtils.lerp(boss.scaleBounce, 1.0, Math.min(1, dt * 11));
+    const chargePulse = channelingAoe ? 1.0 + Math.sin(this.elapsed * 20) * 0.035 : 1.0;
+    boss.spriteMesh.scale.set(boss.scaleBounce * chargePulse, (2.0 - boss.scaleBounce) * chargePulse, 1);
+
+    boss.auraRing.position.set(boss.x, 0.08, boss.z);
+    boss.auraRing.rotation.z += dt * (channelingAoe ? 2.6 : 0.8);
+
+    if (boss.flashTimer > 0) {
+      boss.flashTimer -= dt;
+      boss.spriteMat.color.set(0xffe0c0);
+    } else if (channelingAoe) {
+      boss.spriteMat.color.set(0xfff0cc);
+    } else {
+      boss.spriteMat.color.set(0xffffff);
+    }
+  }
+
+  triggerBossAttack() {
+    const boss = this.boss;
+    const cfg = boss.cfg;
+    const dist = Math.hypot(this.playerPos.x - boss.x, this.playerPos.z - boss.z);
+    const closeness = 1 - THREE.MathUtils.clamp((dist - BOSS_DIST_MIN) / (BOSS_DIST_MAX - BOSS_DIST_MIN), 0, 1);
+
+    // AOE happens much more often when the player is close!
+    const pAoe = boss.consecutiveAoe >= 2 ? 0.0 : THREE.MathUtils.lerp(0.18, 0.62, closeness);
+    const r = Math.random();
+    let choice = 'single';
+    if (r < pAoe) {
+      choice = 'aoe';
+    } else if (r < pAoe + (1 - pAoe) * 0.5) {
+      choice = 'single';
+    } else {
+      choice = 'wide';
+    }
+
+    if (choice === 'aoe') {
+      boss.consecutiveAoe += 1;
+      this.spawnBossAoe(cfg.aoe);
+      const dur = THREE.MathUtils.clamp(cfg.aoe.telegraph || 1.4, 1.05, 1.5);
+      boss.attackTimer = dur + 1.05 + Math.random() * 0.45;
+    } else if (choice === 'single') {
+      boss.consecutiveAoe = 0;
+      this.fireBossSingleShot(cfg.single);
+      boss.attackTimer = 1.65 + Math.random() * 0.45;
+    } else {
+      boss.consecutiveAoe = 0;
+      this.fireBossWideShot(cfg.wide);
+      boss.attackTimer = 2.0 + Math.random() * 0.55;
+    }
+  }
+
+  spawnBossOrb(x, z, vx, vz, opts = {}) {
+    const radius = opts.size || 0.34;
+    const col = new THREE.Color(opts.color || this.world.glowColor).multiplyScalar(1.45);
+    const geo = opts.lance
+      ? new THREE.ConeGeometry(radius * 0.72, radius * 2.6, 8)
+      : new THREE.SphereGeometry(radius, 10, 10);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, toneMapped: false }));
+    mesh.position.set(x, 0.85, z);
+    if (opts.lance) {
+      mesh.rotation.x = Math.PI / 2;
+      mesh.rotation.z = -Math.atan2(vx, vz);
+    }
+    this.stageGroup.add(mesh);
+
+    this.bossBolts.push({
+      mesh,
+      x,
+      z,
+      vx,
+      vz,
+      radius,
+      damage: opts.damage || 10,
+      life: opts.life || 3.4,
+      label: opts.label || 'Boss Magic',
+    });
+  }
+
+  fireBossSingleShot(singleCfg) {
+    const boss = this.boss;
+    const sx = boss.x;
+    const sz = boss.z + 1.3;
+    const dx = this.playerPos.x - sx;
+    const dz = Math.max(1.5, this.playerPos.z - sz);
+    const len = Math.hypot(dx, dz) || 1;
+    const spd = singleCfg.speed || 15.2;
+
+    sfx.lob();
+    this.spawnBossOrb(sx, sz, (dx / len) * spd, (dz / len) * spd, {
+      size: singleCfg.size || 0.38,
+      color: singleCfg.color,
+      lance: singleCfg.style === 'lance',
+      damage: 12,
+      label: singleCfg.name,
+    });
+  }
+
+  fireBossWideShot(wideCfg) {
+    const boss = this.boss;
+    const sx = boss.x;
+    const sz = boss.z + 1.25;
+    const spd = wideCfg.speed || 12.0;
+    const pat = wideCfg.pattern || 'fan5';
+    const col = wideCfg.color;
+    const label = wideCfg.name;
+
+    sfx.shockwave();
+
+    const aimAngle = Math.atan2(this.playerPos.x - sx, Math.max(2.0, this.playerPos.z - sz));
+
+    const fireFan = (count, totalSpreadRad, originX = sx, baseAng = aimAngle * 0.45) => {
+      for (let i = 0; i < count; i++) {
+        const u = count === 1 ? 0 : i / (count - 1) - 0.5;
+        const ang = baseAng + u * totalSpreadRad;
+        this.spawnBossOrb(originX, sz, Math.sin(ang) * spd, Math.cos(ang) * spd, {
+          size: 0.31,
+          color: col,
+          damage: 10,
+          label,
+        });
+      }
+    };
+
+    if (pat === 'fan5') {
+      fireFan(5, 1.15);
+    } else if (pat === 'fan7') {
+      fireFan(7, 1.48, sx, 0);
+    } else if (pat === 'fan8') {
+      fireFan(8, 1.58, sx, 0);
+    } else if (pat === 'twin_row') {
+      for (const side of [-1, 1]) {
+        for (let k = -1; k <= 1; k++) {
+          const ox = THREE.MathUtils.clamp(sx + side * 2.5 + k * 0.9, -ARENA_HALF_W + 0.8, ARENA_HALF_W - 0.8);
+          this.spawnBossOrb(ox, sz, side * 1.4 + k * 0.8, spd, { size: 0.3, color: col, damage: 10, label });
+        }
+      }
+    } else if (pat === 'curtain6') {
+      const gapIdx = Math.floor(Math.random() * 5);
+      for (let i = 0; i < 6; i++) {
+        const xPos = -8.6 + (i / 5) * 17.2 + (i > gapIdx ? 0.6 : -0.6);
+        this.spawnBossOrb(THREE.MathUtils.clamp(xPos, -9.8, 9.8), sz, 0, spd * 0.92, {
+          size: 0.32,
+          color: col,
+          damage: 10,
+          label,
+        });
+      }
+    } else if (pat === 'crescent4' || pat === 'crescent5' || pat === 'crescent6') {
+      const count = pat === 'crescent4' ? 4 : pat === 'crescent6' ? 6 : 5;
+      for (let i = 0; i < count; i++) {
+        const u = i / (count - 1) - 0.5;
+        const ang = u * 1.3;
+        const curveBoost = 1 + (0.25 - u * u) * 0.35;
+        this.spawnBossOrb(sx + u * 3.8, sz, Math.sin(ang) * spd, Math.cos(ang) * spd * curveBoost, {
+          size: 0.32,
+          color: col,
+          damage: 10,
+          label,
+        });
+      }
+    } else if (pat === 'twin_fan6') {
+      fireFan(3, 0.72, sx - 2.1, -0.22);
+      fireFan(3, 0.72, sx + 2.1, 0.22);
+    } else if (pat === 'cross_fan6') {
+      fireFan(3, 0.68, sx - 2.4, 0.28);
+      fireFan(3, 0.68, sx + 2.4, -0.28);
+    } else if (pat === 'scatter5') {
+      const angles = [-0.66, -0.28, 0.06, 0.38, 0.72];
+      for (let i = 0; i < angles.length; i++) {
+        const ang = angles[i] + (Math.random() - 0.5) * 0.14;
+        const s = spd * (0.9 + (i % 2) * 0.2);
+        this.spawnBossOrb(sx, sz, Math.sin(ang) * s, Math.cos(ang) * s, {
+          size: 0.32,
+          color: col,
+          damage: 10,
+          label,
+        });
+      }
+    } else {
+      fireFan(5, 1.2);
+    }
+  }
+
+  buildAoePolygonPoints(shape, originX, originZ, angle) {
+    const makeRegPoly = (cx, cz, sides, radius, rotOffset = 0) => {
+      const pts = [];
+      for (let i = 0; i < sides; i++) {
+        const a = rotOffset + (i / sides) * Math.PI * 2;
+        pts.push([cx + Math.cos(a) * radius, cz + Math.sin(a) * radius]);
+      }
+      return pts;
+    };
+
+    if (shape === 'wedge_acute' || shape === 'wedge_iso' || shape === 'wedge_obtuse') {
+      const halfAng = shape === 'wedge_acute' ? 0.36 : shape === 'wedge_iso' ? 0.52 : 0.95;
+      const range = shape === 'wedge_acute' ? 20.5 : shape === 'wedge_iso' ? 17.5 : 12.8;
+      const dir = shape === 'wedge_obtuse' ? angle * 0.35 : angle;
+      const pts = [[originX, originZ]];
+      const steps = 12;
+      for (let i = 0; i <= steps; i++) {
+        const a = dir - halfAng + (i / steps) * halfAng * 2;
+        pts.push([originX + Math.sin(a) * range, originZ + Math.cos(a) * range]);
+      }
+      return pts;
+    }
+    if (shape === 'v_corridor') {
+      const hw = 2.75;
+      return [
+        [originX - hw, originZ],
+        [originX + hw, originZ],
+        [originX + hw, ARENA_MAX_Z],
+        [originX - hw, ARENA_MAX_Z],
+      ];
+    }
+    if (shape === 'h_band') {
+      return [
+        [-ARENA_HALF_W, originZ - 1.2],
+        [ARENA_HALF_W, originZ - 1.2],
+        [ARENA_HALF_W, originZ + 10.6],
+        [-ARENA_HALF_W, originZ + 10.6],
+      ];
+    }
+    if (shape === 'triangle_eq') {
+      return makeRegPoly(originX, originZ, 3, 10.8, Math.PI / 2);
+    }
+    if (shape === 'triangle_skew') {
+      return [
+        [originX - 8.6, originZ - 2.4],
+        [originX + 9.2, originZ + 1.0],
+        [originX - 1.4, originZ + 11.2],
+      ];
+    }
+    if (shape === 'rhombus') {
+      const cz = originZ + 1.0;
+      return [
+        [originX, cz - 9.8],
+        [originX + 9.6, cz],
+        [originX, cz + 9.8],
+        [originX - 9.6, cz],
+      ];
+    }
+    if (shape === 'rect') {
+      return [
+        [originX - 8.4, originZ - 2.2],
+        [originX + 8.4, originZ - 2.2],
+        [originX + 8.4, originZ + 10.4],
+        [originX - 8.4, originZ + 10.4],
+      ];
+    }
+    if (shape === 'square') {
+      return [
+        [originX - 7.4, originZ - 5.2],
+        [originX + 7.4, originZ - 5.2],
+        [originX + 7.4, originZ + 9.6],
+        [originX - 7.4, originZ + 9.6],
+      ];
+    }
+    if (shape === 'pentagon') return makeRegPoly(originX, originZ + 0.6, 5, 10.2, Math.PI / 2);
+    if (shape === 'hexagon') return makeRegPoly(originX, originZ + 0.6, 6, 10.2, Math.PI / 6);
+    if (shape === 'octagon') return makeRegPoly(originX, originZ + 0.6, 8, 10.2, Math.PI / 8);
+    if (shape === 'star_concave') {
+      const pts = [];
+      const cz = originZ + 0.8;
+      for (let i = 0; i < 10; i++) {
+        const a = Math.PI / 2 + (i / 10) * Math.PI * 2;
+        const r = i % 2 === 0 ? 11.2 : 5.0;
+        pts.push([originX + Math.cos(a) * r, cz + Math.sin(a) * r]);
+      }
+      return pts;
+    }
+    if (shape === 'cross_quad') {
+      const w = 2.1;
+      const l = 11.8;
+      const cz = originZ + 1.0;
+      return [
+        [originX - w, cz - l],
+        [originX + w, cz - l],
+        [originX + w, cz - w],
+        [originX + l, cz - w],
+        [originX + l, cz + w],
+        [originX + w, cz + w],
+        [originX + w, cz + l],
+        [originX - w, cz + l],
+        [originX - w, cz + w],
+        [originX - l, cz + w],
+        [originX - l, cz - w],
+        [originX - w, cz - w],
+      ];
+    }
+    if (shape === 'horseshoe') {
+      // >180° reflex arc ring centered right on the boss
+      const innerR = 3.8;
+      const outerR = 10.4;
+      const cz = originZ + 0.8;
+      const startA = Math.PI * 0.5 + 0.65;
+      const endA = Math.PI * 2.5 - 0.65;
+      const segs = 24;
+      const pts = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = startA + (i / segs) * (endA - startA);
+        pts.push([originX + Math.cos(a) * outerR, cz + Math.sin(a) * outerR]);
+      }
+      for (let i = segs; i >= 0; i--) {
+        const a = startA + (i / segs) * (endA - startA);
+        pts.push([originX + Math.cos(a) * innerR, cz + Math.sin(a) * innerR]);
+      }
+      return pts;
+    }
+    // default: 'circle'
+    return makeRegPoly(originX, originZ + 0.6, 32, 10.2, 0);
+  }
+
+  spawnBossAoe(aoeCfg) {
+    const boss = this.boss;
+    const shape = aoeCfg.shape || 'circle';
+    // Strictly enforce telegraph duration between 1.0s and 1.5s (around 1.25s-1.5s)
+    const duration = THREE.MathUtils.clamp(aoeCfg.telegraph || 1.4, 1.05, 1.5);
+    const colHex = aoeCfg.color || this.world.glowColor;
+
+    // EVERY boss AOE originates directly from the boss's position!
+    const originX = boss.x;
+    const originZ = boss.z + 0.8;
+    const aimAngle = THREE.MathUtils.clamp(
+      Math.atan2(this.playerPos.x - originX, Math.max(2.5, this.playerPos.z - originZ)),
+      -0.55,
+      0.55
+    );
+
+    const rawPts = this.buildAoePolygonPoints(shape, originX, originZ, aimAngle);
+    const pts = clipPolygonToRect(
+      rawPts,
+      -ARENA_HALF_W + 0.25,
+      ARENA_HALF_W - 0.25,
+      ARENA_MIN_Z + 0.25,
+      ARENA_MAX_Z - 0.25
+    );
+
+    // Anchor geometry directly at (originX, originZ) so chargeFill expands outward FROM THE BOSS!
+    const threeShape = new THREE.Shape();
+    pts.forEach(([px, pz], idx) => {
+      // Shape is in XY, rotated -PI/2 around X so Y -> -Z
+      const lx = px - originX;
+      const ly = -(pz - originZ);
+      if (idx === 0) threeShape.moveTo(lx, ly);
+      else threeShape.lineTo(lx, ly);
+    });
+    threeShape.closePath();
+
+    const fillGeo = new THREE.ShapeGeometry(threeShape);
+    const baseFillMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(colHex).multiplyScalar(1.15),
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const baseFill = new THREE.Mesh(fillGeo, baseFillMat);
+    baseFill.rotation.x = -Math.PI / 2;
+    baseFill.position.set(originX, 0.08, originZ);
+
+    const chargeFillMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.9, 0.55, 0.35),
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const chargeFill = new THREE.Mesh(fillGeo, chargeFillMat);
+    chargeFill.rotation.x = -Math.PI / 2;
+    chargeFill.position.set(originX, 0.1, originZ);
+    chargeFill.scale.set(0.05, 0.05, 1);
+
+    const borderVerts = pts.map(([px, pz]) => new THREE.Vector3(px - originX, 0.12, pz - originZ));
+    const borderGeo = new THREE.BufferGeometry().setFromPoints(borderVerts);
+    const borderMat = new THREE.LineBasicMaterial({
+      color: new THREE.Color(colHex).multiplyScalar(1.8),
+      transparent: true,
+      opacity: 0.95,
+      toneMapped: false,
+    });
+    const borderLoop = new THREE.LineLoop(borderGeo, borderMat);
+    borderLoop.position.set(originX, 0, originZ);
+
+    const group = new THREE.Group();
+    group.add(baseFill, chargeFill, borderLoop);
+    this.stageGroup.add(group);
+
+    sfx.aoeWarn();
+
+    this.bossAoeZones.push({
+      group,
+      baseFill,
+      baseFillMat,
+      chargeFill,
+      chargeFillMat,
+      borderMat,
+      pts,
+      originX,
+      originZ,
+      colorHex: colHex,
+      name: aoeCfg.name || 'Boss AOE',
+      age: 0,
+      duration,
+      detonated: false,
+      flashAge: 0,
+    });
+  }
+
+  spawnHealCarrier() {
+    const fromLeft = Math.random() < 0.5;
+    const x = fromLeft ? -ARENA_HALF_W - 1.4 : ARENA_HALF_W + 1.4;
+    const vx = (fromLeft ? 1 : -1) * (3.7 + Math.random() * 0.9);
+    const z = -5.0 + Math.random() * 3.4;
+
+    const g = new THREE.Group();
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.38, 1.85, 1.15),
+      toneMapped: false,
+    });
+    const wingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.8, 1.75, 0.7),
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 1), coreMat);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.07, 8, 22), wingMat);
+    halo.rotation.x = Math.PI / 2;
+
+    const leftWing = new THREE.Mesh(new THREE.CircleGeometry(0.48, 6), wingMat);
+    leftWing.position.set(-0.78, 0.12, 0);
+    leftWing.scale.set(1.25, 0.65, 1);
+
+    const rightWing = new THREE.Mesh(new THREE.CircleGeometry(0.48, 6), wingMat);
+    rightWing.position.set(0.78, 0.12, 0);
+    rightWing.scale.set(1.25, 0.65, 1);
+
+    // Friendly glowing "+" sign on top so player recognizes it as non-harmful heal carrier
+    const plusV = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.52, 0.18), wingMat);
+    const plusH = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.18, 0.18), wingMat);
+    plusV.position.y = 0.86;
+    plusH.position.y = 0.86;
+
+    g.add(core, halo, leftWing, rightWing, plusV, plusH);
+    g.position.set(x, 1.35, z);
+    this.stageGroup.add(g);
+
+    this.healCarriers.push({
+      mesh: g,
+      leftWing,
+      rightWing,
+      x,
+      z,
+      vx,
+      age: 0,
+    });
+  }
+
+  spawnArenaHealthDrop(x, z) {
+    const g = new THREE.Group();
+    const healMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.25, 1.65, 0.95),
+      toneMapped: false,
+    });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.4, 1.6, 1.5),
+      toneMapped: false,
+    });
+
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.96, 0.34), healMat);
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.34, 0.34), healMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.065, 8, 20), ringMat);
+    g.add(vBar, hBar, ring);
+
+    const clampedX = THREE.MathUtils.clamp(x, -ARENA_PLAYER_MAX_X + 0.6, ARENA_PLAYER_MAX_X - 0.6);
+    g.position.set(clampedX, 0.95, z);
+    this.stageGroup.add(g);
+
+    this.arenaHealthDrops.push({
+      mesh: g,
+      x: clampedX,
+      z,
+      age: 0,
+      restTimer: 0,
+    });
+  }
+
+  updateSharedEffects(dt) {
+    // Expand & fade celebration rings
+    for (let i = this.celebrationRings.length - 1; i >= 0; i--) {
+      const r = this.celebrationRings[i];
+      r.scale += r.speed * dt;
+      r.mesh.scale.setScalar(r.scale);
+      r.mat.opacity = Math.max(0, 1 - r.scale / r.maxScale);
+      if (r.scale >= r.maxScale) {
+        this.stageGroup.remove(r.mesh);
+        this.celebrationRings.splice(i, 1);
+      }
+    }
+
+    // Ambient particles
+    for (const ap of this.ambientParticles) {
+      ap.mesh.position.y += ap.speedY * dt * 0.45;
+      if (ap.mesh.position.y < -1) ap.mesh.position.y = 11.5;
+      if (ap.mesh.position.y > 13) ap.mesh.position.y = 0.5;
+      ap.mesh.rotation.y += dt * 1.5;
+    }
+
+    // Spark particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (!p.noGravity) p.vel.y += GRAVITY * 0.4 * dt;
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.mesh.scale.setScalar(Math.max(0.01, p.life * 1.7));
+      if (p.life <= 0) {
+        this.stageGroup.remove(p.mesh);
+        this.particles.splice(i, 1);
+      }
+    }
+  }
+
+  updateBossFight(dt) {
+    this.elapsed += dt;
+    if (this.shootCooldown > 0) this.shootCooldown -= dt;
+    if (this.castAnimTimer > 0) this.castAnimTimer = Math.max(0, this.castAnimTimer - dt);
+    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 2.2);
+
+    if (this.invulnTimer > 0) {
+      this.invulnTimer -= dt;
+      this.player.visible = Math.floor(this.invulnTimer * 14) % 2 === 0;
+    } else {
+      this.player.visible = true;
+    }
+
+    // Allow holding J / F / Left-Click for continuous upward shooting
+    if (
+      (this.keys['KeyJ'] || this.keys['KeyF'] || this.pointerShooting) &&
+      this.shootCooldown <= 0
+    ) {
+      this.triggerShoot();
+    }
+
+    // 1. 2D Boss Arena Movement (Up/Down/Left/Right, NO Jump, ALWAYS facing Up -Z!)
+    let mx = 0;
+    let mz = 0;
+    if (this.keys['KeyA'] || this.keys['ArrowLeft']) mx -= 1;
+    if (this.keys['KeyD'] || this.keys['ArrowRight']) mx += 1;
+    if (this.keys['KeyW'] || this.keys['ArrowUp']) mz -= 1;
+    if (this.keys['KeyS'] || this.keys['ArrowDown']) mz += 1;
+
+    const moving = mx !== 0 || mz !== 0;
+    if (mx !== 0 && mz !== 0) {
+      const inv = 1 / Math.SQRT2;
+      mx *= inv;
+      mz *= inv;
+    }
+
+    this.playerPos.x = THREE.MathUtils.clamp(
+      this.playerPos.x + mx * ARENA_MOVE_SPEED * dt,
+      -ARENA_PLAYER_MAX_X,
+      ARENA_PLAYER_MAX_X
+    );
+    this.playerPos.z = THREE.MathUtils.clamp(
+      this.playerPos.z + mz * ARENA_MOVE_SPEED * dt,
+      ARENA_PLAYER_MIN_Z,
+      ARENA_PLAYER_MAX_Z
+    );
+    this.playerPos.y = 0.08;
+    this.grounded = true;
+
+    // Always face straight UP (-Z) toward the boss!
+    this.player.position.copy(this.playerPos);
+    this.player.rotation.set(0, 0, 0);
+
+    this.strafeLean = THREE.MathUtils.lerp(this.strafeLean, -mx * 0.14, Math.min(1, dt * 10));
+    this.mageBody.rotation.z = this.strafeLean;
+    this.headGroup.rotation.z = this.strafeLean * 0.4;
+
+    if (moving) {
+      const swing = Math.sin(this.elapsed * 14) * 0.48;
+      this.leftLeg.rotation.x = swing;
+      this.rightLeg.rotation.x = -swing;
+      this.leftArm.rotation.x = -swing * 0.6;
+      this.mageBody.position.y = Math.abs(Math.cos(this.elapsed * 14)) * 0.04;
+    } else {
+      this.leftLeg.rotation.x *= 0.82;
+      this.rightLeg.rotation.x *= 0.82;
+      this.leftArm.rotation.x *= 0.82;
+      this.mageBody.position.y = Math.sin(this.elapsed * 3.5) * 0.02;
+    }
+
+    const castPulse = this.castAnimTimer > 0 ? Math.sin((this.castAnimTimer / 0.22) * Math.PI) : 0;
+    this.rightArm.rotation.x = -0.15 - castPulse * 0.52;
+    this.rightArm.rotation.z = 0;
+    this.wandCrystal.rotation.y += dt * (2.6 + castPulse * 10);
+    this.wandCrystal.scale.set(0.75 + castPulse * 0.25, 2.0 + castPulse * 0.45, 0.75 + castPulse * 0.25);
+    this.wandHalo.rotation.z += dt * (3.0 + castPulse * 12);
+    this.wandHalo.scale.setScalar(1.0 + castPulse * 0.4);
+    this.cape.rotation.x = -0.22 - Math.sin(this.elapsed * 10) * 0.07;
+    this.hoodTip.rotation.x = -0.14 - Math.sin(this.elapsed * 11) * 0.05;
+    this.beltTail.rotation.x = -0.42 - Math.sin(this.elapsed * 12) * 0.12;
+
+    if (this.playerShadow) {
+      this.playerShadow.visible = true;
+      this.playerShadow.position.set(this.playerPos.x, 0.11, this.playerPos.z);
+      this.playerShadow.scale.setScalar(1.0);
+    }
+
+    // 2. Smooth elevated overhead arena camera + screen shake
+    const shakeX = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
+    const shakeY = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
+    const camTarget = new THREE.Vector3(
+      this.playerPos.x * 0.16 + shakeX,
+      22.8 + shakeY,
+      19.8
+    );
+    this.camera.position.lerp(camTarget, Math.min(1, dt * 6.5));
+    this.camera.lookAt(this.playerPos.x * 0.08, 0.5, -2.0);
+
+    // Keep lighting crisp over the arena
+    this.dirLight.position.set(-16, 32, 16);
+    this.dirLight.target.position.set(0, 0, -2);
+    this.rimLight.position.set(16, 14, -22);
+    this.rimLight.target.position.set(0, 0, -4);
+
+    if (this.sealGroup) {
+      this.sealGroup.position.y = 6.2 + Math.sin(this.elapsed * 1.8) * 0.28;
+      if (this.sealRing) this.sealRing.rotation.z += dt * 0.9;
+    }
+
+    // 3. Boss locus & attack AI
+    if (this.boss) {
+      const activeTelegraph = this.bossAoeZones.some((z) => !z.detonated);
+      this.updateBossLocus(dt, activeTelegraph);
+
+      if (!activeTelegraph) {
+        this.boss.attackTimer -= dt;
+        if (this.boss.attackTimer <= 0) {
+          this.triggerBossAttack();
+        }
+      }
+    }
+
+    // 4. Occasional horizontal non-harmful Heal Carrier (left->right or right->left)
+    this.healCarrierTimer -= dt;
+    if (this.healCarrierTimer <= 0 && this.healCarriers.length === 0) {
+      this.spawnHealCarrier();
+      this.healCarrierTimer = 10.5 + Math.random() * 3.5;
+    }
+
+    for (let i = this.healCarriers.length - 1; i >= 0; i--) {
+      const hc = this.healCarriers[i];
+      hc.age += dt;
+      hc.x += hc.vx * dt;
+      hc.mesh.position.set(hc.x, 1.35 + Math.sin(hc.age * 5.2) * 0.22, hc.z);
+      const flap = Math.sin(hc.age * 16) * 0.45;
+      hc.leftWing.rotation.z = flap;
+      hc.rightWing.rotation.z = -flap;
+
+      if (Math.abs(hc.x) > ARENA_HALF_W + 2.6) {
+        this.stageGroup.remove(hc.mesh);
+        this.healCarriers.splice(i, 1);
+      }
+    }
+
+    // 5. Update player upward bolts (hit Heal Carriers or Boss!)
+    for (let i = this.playerBolts.length - 1; i >= 0; i--) {
+      const b = this.playerBolts[i];
+      b.z -= b.speedZ * dt;
+      b.life -= dt;
+      b.mesh.position.set(b.x, b.y, b.z);
+      let hit = false;
+
+      // Check friendly Heal Carriers first
+      for (let h = this.healCarriers.length - 1; h >= 0; h--) {
+        const hc = this.healCarriers[h];
+        if (Math.abs(b.x - hc.x) < 1.2 && Math.abs(b.z - hc.z) < 1.2) {
+          hit = true;
+          sfx.correct(3);
+          this.spawnBurst(hc.mesh.position, 0x34e89e, 14);
+          this.spawnArenaHealthDrop(hc.x, hc.z);
+          this.cb.onToast('Heal Spirit Hit! Catch the falling +30% HP crystal!', 'good');
+          this.stageGroup.remove(hc.mesh);
+          this.healCarriers.splice(h, 1);
+          break;
+        }
+      }
+
+      // Check Boss hit with linear distance-scaled damage (8 hits close ↔ 20 hits bottom)
+      if (!hit && this.boss) {
+        if (Math.abs(b.x - this.boss.x) < 2.95 && Math.abs(b.z - this.boss.z) < 2.15) {
+          hit = true;
+          const dmg = THREE.MathUtils.lerp(12.5, 5.0, b.distU);
+          this.boss.hp = Math.max(0, this.boss.hp - dmg);
+          if (this.boss.hp <= 0.001) this.boss.hp = 0;
+          this.boss.flashTimer = 0.1;
+          this.boss.scaleBounce = 1.12;
+          sfx.bossHit();
+          this.spawnBurst(new THREE.Vector3(b.x, 1.8, this.boss.z + 0.8), 0x66f0ff, 8);
+          this.emitHud();
+
+          if (this.boss.hp <= 0) {
+            this.stageGroup.remove(b.mesh);
+            this.playerBolts.splice(i, 1);
+            this.enterBossSealPrompt();
+            return;
+          }
+        }
+      }
+
+      if (hit || b.life <= 0 || b.z < ARENA_MIN_Z - 3.5) {
+        this.stageGroup.remove(b.mesh);
+        this.playerBolts.splice(i, 1);
+      }
+    }
+
+    // 6. Update Boss projectiles (Single & Wide shots)
+    for (let i = this.bossBolts.length - 1; i >= 0; i--) {
+      const eb = this.bossBolts[i];
+      eb.life -= dt;
+      eb.x += eb.vx * dt;
+      eb.z += eb.vz * dt;
+      eb.mesh.position.set(eb.x, 0.85, eb.z);
+
+      if (Math.hypot(eb.x - this.playerPos.x, eb.z - this.playerPos.z) < 0.72 + eb.radius * 0.65) {
+        this.damagePlayer(eb.damage, `Hit by ${eb.label}`);
+        this.stageGroup.remove(eb.mesh);
+        this.bossBolts.splice(i, 1);
+        if (!this.active) return;
+        continue;
+      }
+
+      if (
+        eb.life <= 0 ||
+        Math.abs(eb.x) > ARENA_HALF_W + 2.5 ||
+        eb.z > ARENA_MAX_Z + 2.5 ||
+        eb.z < ARENA_MIN_Z - 2.5
+      ) {
+        this.stageGroup.remove(eb.mesh);
+        this.bossBolts.splice(i, 1);
+      }
+    }
+
+    // 7. Update Telegraphed Boss AOE Zones (1.0s–1.5s telegraph -> detonation)
+    for (let i = this.bossAoeZones.length - 1; i >= 0; i--) {
+      const aoe = this.bossAoeZones[i];
+      if (!aoe.detonated) {
+        aoe.age += dt;
+        const u = Math.min(1, aoe.age / aoe.duration);
+        aoe.chargeFill.scale.set(0.05 + u * 0.95, 0.05 + u * 0.95, 1);
+        const urgentPulse = u > 0.72 ? Math.sin(this.elapsed * 32) * 0.22 : Math.sin(this.elapsed * 12) * 0.08;
+        aoe.chargeFillMat.opacity = 0.28 + u * 0.34 + urgentPulse;
+        aoe.baseFillMat.opacity = 0.16 + u * 0.14;
+
+        if (aoe.age >= aoe.duration) {
+          aoe.detonated = true;
+          aoe.flashAge = 0;
+          sfx.aoeBoom();
+          this.screenShake = Math.max(this.screenShake, 0.34);
+
+          // Visual detonation flash & burst particles radiating from the boss
+          aoe.chargeFill.scale.set(1, 1, 1);
+          aoe.chargeFillMat.color.setRGB(2.0, 1.85, 1.1);
+          aoe.chargeFillMat.opacity = 0.92;
+          aoe.baseFillMat.opacity = 0.72;
+          this.spawnBurst(new THREE.Vector3(aoe.originX, 0.8, aoe.originZ + 2.5), aoe.colorHex, 20);
+          this.spawnCelebrationRing(new THREE.Vector3(aoe.originX, 0.25, aoe.originZ + 2.5), aoe.colorHex, 6.2, false);
+
+          // Exact geometric containment check against player position
+          if (pointInPolygon2D(this.playerPos.x, this.playerPos.z, aoe.pts)) {
+            this.damagePlayer(18, `Hit by ${aoe.name}`);
+            if (!this.active) return;
+          }
+        }
+      } else {
+        aoe.flashAge += dt;
+        const fade = Math.max(0, 1 - aoe.flashAge / 0.36);
+        aoe.chargeFillMat.opacity = fade * 0.85;
+        aoe.baseFillMat.opacity = fade * 0.5;
+        aoe.borderMat.opacity = fade;
+        if (aoe.flashAge >= 0.36) {
+          this.stageGroup.remove(aoe.group);
+          this.bossAoeZones.splice(i, 1);
+        }
+      }
+    }
+
+    // 8. Update Falling Arena Health Drops (+30% HP, player picks them up!)
+    for (let i = this.arenaHealthDrops.length - 1; i >= 0; i--) {
+      const hd = this.arenaHealthDrops[i];
+      hd.age += dt;
+      if (hd.z < ARENA_PLAYER_MAX_Z - 0.8) {
+        hd.z += 4.6 * dt;
+      } else {
+        hd.restTimer += dt;
+      }
+      hd.mesh.rotation.y += dt * 2.8;
+      hd.mesh.position.set(hd.x, 0.95 + Math.sin(hd.age * 5.0) * 0.16, hd.z);
+
+      if (Math.hypot(this.playerPos.x - hd.x, this.playerPos.z - hd.z) < 1.55) {
+        this.stageGroup.remove(hd.mesh);
+        this.arenaHealthDrops.splice(i, 1);
+        const before = this.hp;
+        this.hp = Math.min(MAX_HP, this.hp + Math.round(MAX_HP * 0.3));
+        const gained = this.hp - before;
+        sfx.heal();
+        this.spawnBurst(new THREE.Vector3(hd.x, 1.0, hd.z), 0x34e89e, 16);
+        this.cb.onToast(
+          gained > 0 ? `Health Replenished! (+${gained} HP)` : 'Health Full! (100/100 HP)',
+          'good'
+        );
+        this.emitHud();
+        continue;
+      }
+
+      if (hd.restTimer > 4.2 || hd.age > 14) {
+        this.stageGroup.remove(hd.mesh);
+        this.arenaHealthDrops.splice(i, 1);
+      }
+    }
+
+    this.updateSharedEffects(dt);
+  }
+
+  enterBossSealPrompt() {
+    this.phase = 'boss_seal_prompt';
+    this.keys = {};
+    this.pointerShooting = false;
+    sfx.bossStagger();
+
+    // Clear all active boss projectiles, AOEs, player bolts, and carriers
+    for (const b of this.playerBolts) this.stageGroup.remove(b.mesh);
+    this.playerBolts = [];
+    for (const eb of this.bossBolts) this.stageGroup.remove(eb.mesh);
+    this.bossBolts = [];
+    for (const aoe of this.bossAoeZones) this.stageGroup.remove(aoe.group);
+    this.bossAoeZones = [];
+    for (const hc of this.healCarriers) this.stageGroup.remove(hc.mesh);
+    this.healCarriers = [];
+    for (const hd of this.arenaHealthDrops) this.stageGroup.remove(hd.mesh);
+    this.arenaHealthDrops = [];
+
+    // Spawn a glowing containment ring around the staggered boss
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.9, 1.65, 0.5),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      toneMapped: false,
+    });
+    this.bossStaggerRing = new THREE.Mesh(new THREE.RingGeometry(3.1, 3.6, 40), ringMat);
+    this.bossStaggerRing.rotation.x = -Math.PI / 2;
+    this.bossStaggerRing.position.set(0, 0.14, -8.6);
+    this.stageGroup.add(this.bossStaggerRing);
+
+    this.spawnCelebrationFireworks(new THREE.Vector3(this.boss.x, 2.2, this.boss.z), 26);
+    this.cb.onToast('Boss Weakened! Type the Geometry Seal name to seal it!', 'good');
+    this.emitHud();
+  }
+
+  updateBossSealPrompt(dt) {
+    this.elapsed += dt;
+    this.player.visible = true;
+    this.player.rotation.set(0, 0, 0);
+    this.leftLeg.rotation.x *= 0.85;
+    this.rightLeg.rotation.x *= 0.85;
+    this.leftArm.rotation.x = -0.35;
+    this.rightArm.rotation.x = -1.15;
+    this.wandCrystal.rotation.y += dt * 4.5;
+    this.wandHalo.rotation.z += dt * 4.0;
+
+    if (this.boss) {
+      // Smoothly pull staggered boss to top-center altar trembling
+      this.boss.x = THREE.MathUtils.lerp(this.boss.x, 0, Math.min(1, dt * 4.5));
+      this.boss.z = THREE.MathUtils.lerp(this.boss.z, -8.6, Math.min(1, dt * 4.5));
+      const tremorX = Math.sin(this.elapsed * 38) * 0.12;
+      this.boss.mesh.position.set(this.boss.x + tremorX, 2.2 + Math.sin(this.elapsed * 5) * 0.12, this.boss.z);
+      this.boss.mesh.quaternion.copy(this.camera.quaternion);
+      this.boss.spriteMesh.rotation.z = Math.sin(this.elapsed * 18) * 0.05;
+      this.boss.spriteMesh.scale.set(1, 1, 1);
+      this.boss.spriteMat.color.set(0xffe9b5);
+      this.boss.auraRing.position.set(this.boss.x, 0.08, this.boss.z);
+    }
+
+    if (this.bossStaggerRing) {
+      this.bossStaggerRing.rotation.z += dt * 2.2;
+      const pulse = 1 + Math.sin(this.elapsed * 6) * 0.06;
+      this.bossStaggerRing.scale.setScalar(pulse);
+    }
+
+    if (this.sealGroup) {
+      this.sealGroup.position.lerp(new THREE.Vector3(9.8, 5.2, -12.0), Math.min(1, dt * 3.0));
+      if (this.sealRing) this.sealRing.rotation.z += dt * 2.5;
+    }
+
+    this.camera.position.lerp(new THREE.Vector3(0, 21.5, 19.2), Math.min(1, dt * 4.0));
+    this.camera.lookAt(0, 0.8, -3.5);
+    this.updateSharedEffects(dt);
+  }
+
+  submitBossSealAnswer(rawInput) {
+    if (this.phase !== 'boss_seal_prompt' || !this.stage) return { ok: false, empty: false };
+    const trimmed = String(rawInput || '').trim();
+    if (!trimmed) {
+      sfx.wrong();
+      return { ok: false, empty: true };
+    }
+    const typed = normalizeSealTerm(trimmed);
+    const expected = normalizeSealTerm(this.stage.target);
+    const matches =
+      typed === expected ||
+      (this.stage.id === '5.5' && typed === 'equiangular pentagon');
+    if (matches) {
+      this.startBossSealingFinale();
+      return { ok: true, empty: false };
+    }
+    sfx.wrong();
+    return { ok: false, empty: false };
+  }
+
+  startBossSealingFinale() {
+    this.phase = 'boss_sealing_anim';
+    this.active = false;
+    this.bossSealingTimer = 0;
+    this.bossSealingBurstDone = false;
+    this.pendingClearPayload = {
+      stage: this.stage,
+      hp: this.hp,
+      wrongCount: this.wrongCount,
+      hintsUsed: this.hintsUsed,
+      enemyLevel: this.enemyLevel,
+    };
+
+    sfx.bossSeal();
+    setTimeout(() => sfx.clear(), 550);
+
+    // Spawn 3 glowing geometric rune rings that lock around the boss
+    const ringColors = [0xffd166, 0x34e89e, this.world.glowColor];
+    this.bossSealRings = [];
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(ringColors[i]).multiplyScalar(1.75),
+        transparent: true,
+        opacity: 0.95,
+        toneMapped: false,
+      });
+      const rMesh = new THREE.Mesh(new THREE.TorusGeometry(3.8 - i * 0.65, 0.14, 10, i === 1 ? 6 : 36), mat);
+      rMesh.position.set(0, 2.4, -8.6);
+      this.stageGroup.add(rMesh);
+      this.bossSealRings.push({ mesh: rMesh, mat, idx: i });
+    }
+
+    if (this.sealRing) {
+      this.sealRing.material.color.setRGB(1.95, 1.8, 0.55);
+    }
+
+    this.spawnSealBeam(this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0)));
+    this.spawnCelebrationRing(new THREE.Vector3(0, 0.25, -8.6), 0xffd166, 9.0, false);
+    this.cb.onToast(`"${this.stage.target.toUpperCase()}" — Boss Sealed!`, 'good');
+    this.emitHud();
+  }
+
+  updateBossSealingFinale(dt) {
+    this.bossSealingTimer += dt;
+    this.elapsed += dt;
+    const t = this.bossSealingTimer;
+
+    // Swoop 3D Seal Monument directly above the boss altar
+    if (this.sealGroup) {
+      this.sealGroup.position.lerp(new THREE.Vector3(0, 3.6, -8.6), Math.min(1, dt * 5.2));
+      this.sealGroup.rotation.y = THREE.MathUtils.lerp(this.sealGroup.rotation.y, 0, Math.min(1, dt * 5.0));
+      this.sealGroup.scale.setScalar(THREE.MathUtils.lerp(this.sealGroup.scale.x, 1.15, Math.min(1, dt * 4.0)));
+      if (this.sealRing) {
+        this.sealRing.rotation.z += dt * 5.5;
+      }
+    }
+
+    // Spin & contract the 3 geometric binding rings around the boss
+    for (const sr of this.bossSealRings) {
+      sr.mesh.rotation.x += dt * (2.5 + sr.idx * 1.4);
+      sr.mesh.rotation.y += dt * (3.2 - sr.idx * 0.9);
+      const shrink = Math.max(0.05, 1 - Math.max(0, (t - 0.35) / 1.35));
+      sr.mesh.scale.setScalar(shrink);
+      sr.mat.opacity = Math.min(1, shrink * 1.4);
+    }
+
+    if (this.bossStaggerRing) {
+      this.bossStaggerRing.rotation.z -= dt * 5.0;
+      const s = Math.max(0.01, 1 - t / 1.65);
+      this.bossStaggerRing.scale.setScalar(s);
+    }
+
+    // Spiral, shrink, and absorb the boss right into the Geometry Seal!
+    if (this.boss) {
+      const absorb = Math.min(1, Math.max(0, (t - 0.2) / 1.45));
+      const inv = Math.max(0.001, 1 - absorb);
+      this.boss.mesh.position.set(0, THREE.MathUtils.lerp(2.2, 3.6, absorb), -8.6);
+      this.boss.mesh.quaternion.copy(this.camera.quaternion);
+      this.boss.spriteMesh.rotation.z += dt * (4 + absorb * 18);
+      this.boss.spriteMesh.scale.setScalar(inv);
+      this.boss.spriteMat.color.copy(new THREE.Color(0xffffff).lerp(new THREE.Color(0x66ffe8), absorb));
+      this.boss.auraRing.scale.set(3.0 * inv, 2.0 * inv, 1);
+      if (absorb >= 1) {
+        this.boss.mesh.visible = false;
+        this.boss.auraRing.visible = false;
+      }
+    }
+
+    // Mage joyful casting & victory hop
+    const hop = Math.abs(Math.sin(t * 7)) * 1.05;
+    this.player.position.set(this.playerPos.x, 0.08 + hop, this.playerPos.z);
+    this.leftArm.rotation.x = -2.4;
+    this.rightArm.rotation.x = -2.3;
+    this.wandCrystal.rotation.y += dt * 10;
+    this.wandHalo.rotation.z += dt * 9;
+
+    // Climax sealing burst when the boss finishes absorbing into the seal
+    if (t >= 1.55 && !this.bossSealingBurstDone) {
+      this.bossSealingBurstDone = true;
+      this.spawnCelebrationFireworks(new THREE.Vector3(0, 3.6, -8.6), 36);
+      this.spawnCelebrationRing(new THREE.Vector3(0, 3.6, -8.6), 0x34e89e, 10.5, true);
+      this.spawnCelebrationRing(new THREE.Vector3(0, 0.3, -8.6), 0xffd166, 9.5, false);
+      this.screenShake = 0.4;
+    }
+
+    this.camera.position.lerp(new THREE.Vector3(0, 17.5, 16.5), Math.min(1, dt * 2.5));
+    this.camera.lookAt(0, 2.4, -7.2);
+    this.updateSharedEffects(dt);
+
+    if (t >= 2.25 && this.pendingClearPayload) {
+      const payload = this.pendingClearPayload;
+      this.pendingClearPayload = null;
+      this.cb.onClear(payload);
+    }
+  }
+
   animate() {
     requestAnimationFrame(() => this.animate());
     const dt = Math.min(0.05, this.clock.getDelta());
-    if (this.active) {
-      this.update(dt);
-    } else if (this.celebrating) {
-      this.updateCelebration(dt);
+    if (this.phase === 'runner') {
+      if (this.active) this.update(dt);
+      else if (this.celebrating) this.updateCelebration(dt);
+    } else if (this.phase === 'boss_transition') {
+      if (this.active) this.updateBossTransition(dt);
+    } else if (this.phase === 'boss_fight') {
+      if (this.active) this.updateBossFight(dt);
+    } else if (this.phase === 'boss_seal_prompt') {
+      if (this.active) this.updateBossSealPrompt(dt);
+    } else if (this.phase === 'boss_sealing_anim') {
+      this.updateBossSealingFinale(dt);
     }
     this.composer.render();
   }

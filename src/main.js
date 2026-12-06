@@ -20,6 +20,19 @@ const els = {
   worldPill: document.getElementById('world-pill'),
   stageNum: document.getElementById('stage-num'),
   wordSlots: document.getElementById('word-slots'),
+  bossPhaseBanner: document.getElementById('boss-phase-banner'),
+  bossHud: document.getElementById('boss-hud'),
+  bossNameLabel: document.getElementById('boss-name-label'),
+  bossHpPct: document.getElementById('boss-hp-pct'),
+  bossHpTrail: document.getElementById('boss-hp-trail'),
+  bossHpFill: document.getElementById('boss-hp-fill'),
+  sealPromptPanel: document.getElementById('seal-prompt-panel'),
+  sealPatternHint: document.getElementById('seal-pattern-hint'),
+  sealTypeForm: document.getElementById('seal-type-form'),
+  sealTypeInput: document.getElementById('seal-type-input'),
+  sealTypeError: document.getElementById('seal-type-error'),
+  bottomControls: document.getElementById('bottom-controls'),
+  controlsHint: document.getElementById('controls-hint'),
   sealStatus: document.getElementById('seal-status-text'),
   sealProgress: document.getElementById('seal-progress-text'),
   sealFigureImg: document.getElementById('seal-figure-img'),
@@ -33,6 +46,7 @@ const els = {
   btnJump: document.getElementById('btn-jump'),
   btnShoot: document.getElementById('btn-shoot'),
   btnHint: document.getElementById('btn-hint'),
+  btnHintTitle: document.getElementById('btn-hint-title'),
 
   menuOverlay: document.getElementById('menu-overlay'),
   worldTabs: document.getElementById('world-tabs'),
@@ -72,6 +86,42 @@ let currentStageIndex = 0;
 let toastTimer = null;
 let prevStageId = null;
 let prevMask = [];
+let prevPhase = null;
+let lastGameOverReason = null;
+
+const RUNNER_CONTROLS_HTML = `
+  <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
+  <span><kbd>S</kbd> / <kbd>↓</kbd> Slow Down</span>
+  <span><kbd>Space</kbd> / <kbd>↑</kbd> Jump</span>
+  <span><kbd>J</kbd> / <kbd>Click</kbd> Shoot</span>
+  <span><kbd>H</kbd> Hint (Max 3 · +3 Enemy Lv)</span>
+`;
+
+const BOSS_CONTROLS_HTML = `
+  <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> Move (No Jump)</span>
+  <span><kbd>J</kbd> / <kbd>F</kbd> / <kbd>Click</kbd> Shoot Up</span>
+  <span>Shoot drifting heal spirits for +30% HP!</span>
+`;
+
+function renderSealPatternHint(target) {
+  els.sealPatternHint.innerHTML = '';
+  for (const word of target.split(' ')) {
+    const grp = document.createElement('span');
+    grp.className = 'pattern-word';
+    for (const ch of word) {
+      const cell = document.createElement('span');
+      if (ch === '-') {
+        cell.className = 'pattern-cell hyphen';
+        cell.textContent = '-';
+      } else {
+        cell.className = 'pattern-cell';
+        cell.textContent = '';
+      }
+      grp.appendChild(cell);
+    }
+    els.sealPatternHint.appendChild(grp);
+  }
+}
 
 function saveStageStars() {
   localStorage.setItem(STARS_STORAGE_KEY, JSON.stringify(stageStars));
@@ -129,7 +179,7 @@ function formatStarsHtml(count) {
 }
 
 const engine = new GameEngine(els.canvasWrap, {
-  onHudUpdate({ stage, world, collectedMask, hp, maxHp, enemyLevel, progress }) {
+  onHudUpdate({ stage, world, collectedMask, hp, maxHp, enemyLevel, hintsUsed = 0, maxHints = 3, progress, phase = 'runner', bossHud = null }) {
     document.documentElement.style.setProperty('--accent', world.accent);
     els.hud.dataset.worldTheme = world.theme;
     els.clearOverlay.dataset.worldTheme = world.theme;
@@ -142,10 +192,69 @@ const engine = new GameEngine(els.canvasWrap, {
     els.sealFigureImg.src = stage.figure;
     els.sealProgress.textContent = `${progress}%`;
     els.sealMeterFill.style.width = `${progress}%`;
-    els.sealStatus.textContent = progress >= 100 ? 'SEAL RESTORED' : 'SEAL CRACKED';
-    els.sealStatus.classList.toggle('restored', progress >= 100);
 
-    renderWordBar(stage.id, stage.target, collectedMask);
+    const isBossMode = phase !== 'runner';
+    const isSealPrompt = phase === 'boss_seal_prompt';
+    const isSealingAnim = phase === 'boss_sealing_anim';
+
+    if (isSealingAnim) {
+      els.sealStatus.textContent = 'SEAL RESTORED';
+      els.sealStatus.classList.add('restored');
+    } else if (isBossMode) {
+      els.sealStatus.textContent = isSealPrompt ? 'TYPE SEAL NAME' : 'SEAL READY';
+      els.sealStatus.classList.add('restored');
+    } else {
+      els.sealStatus.textContent = progress >= 100 ? 'SEAL RESTORED' : 'SEAL CRACKED';
+      els.sealStatus.classList.toggle('restored', progress >= 100);
+    }
+
+    // Hide spelled letters during Boss Fight & Seal Typing so player recalls figure name!
+    const hideWordSlots = phase === 'boss_fight' || phase === 'boss_seal_prompt';
+    els.wordSlots.classList.toggle('hidden', hideWordSlots);
+    els.bossPhaseBanner.classList.toggle('hidden', !hideWordSlots);
+    if (hideWordSlots) {
+      els.bossPhaseBanner.textContent = isSealPrompt
+        ? 'INVOKE THE SEAL · TYPE THE GEOMETRY FIGURE NAME'
+        : `BOSS ARENA · ${stage.boss ? stage.boss.name.toUpperCase() : 'DEFEAT THE GUARDIAN'}`;
+    } else {
+      renderWordBar(stage.id, stage.target, collectedMask);
+    }
+
+    // Boss Health Bar on top
+    const showBossBar = !!(bossHud && (phase === 'boss_fight' || phase === 'boss_seal_prompt' || phase === 'boss_sealing_anim'));
+    els.bossHud.classList.toggle('hidden', !showBossBar);
+    if (showBossBar) {
+      const pctExact = Math.max(0, Math.min(100, (bossHud.hp / bossHud.maxHp) * 100));
+      const pctText = bossHud.hp <= 0 ? 0 : Math.ceil(pctExact);
+      els.bossNameLabel.textContent = bossHud.name;
+      els.bossHpPct.textContent = `${pctText}%`;
+      els.bossHpFill.style.width = `${pctExact.toFixed(2)}%`;
+      els.bossHpTrail.style.width = `${pctExact.toFixed(2)}%`;
+    }
+
+    // Bottom Controls & Jump/Hint visibility + remaining hints cap
+    const hintsLeft = Math.max(0, maxHints - hintsUsed);
+    els.btnHintTitle.textContent = hintsLeft > 0 ? `HINT (${hintsLeft}/${maxHints})` : 'NO HINTS LEFT';
+    els.btnHint.disabled = hintsLeft <= 0;
+    els.btnHint.classList.toggle('exhausted', hintsLeft <= 0);
+    els.btnJump.classList.toggle('hidden', isBossMode);
+    els.btnHint.classList.toggle('hidden', isBossMode);
+    els.bottomControls.classList.toggle('hidden', isSealPrompt || isSealingAnim);
+    if (phase !== prevPhase) {
+      els.controlsHint.innerHTML = isBossMode ? BOSS_CONTROLS_HTML : RUNNER_CONTROLS_HTML;
+    }
+
+    // Post-Boss Seal Typing Panel (bottom-center, leaving right-side Seal Card unobstructed)
+    els.sealPromptPanel.classList.toggle('hidden', !isSealPrompt);
+    if (isSealPrompt && prevPhase !== 'boss_seal_prompt') {
+      renderSealPatternHint(stage.target);
+      els.sealTypeInput.value = '';
+      els.sealTypeError.classList.add('hidden');
+      setTimeout(() => els.sealTypeInput.focus(), 60);
+    } else if (!isSealPrompt && prevPhase === 'boss_seal_prompt') {
+      els.sealTypeInput.blur();
+    }
+    prevPhase = phase;
 
     const hpPct = Math.max(0, Math.round((hp / maxHp) * 100));
     els.hpFill.style.width = `${hpPct}%`;
@@ -206,21 +315,35 @@ const engine = new GameEngine(els.canvasWrap, {
     els.clearOverlay.classList.remove('hidden');
   },
 
-  onGameOver(reason) {
+  onGameOver(reason, bossName = '') {
+    lastGameOverReason = reason;
+    els.sealPromptPanel.classList.add('hidden');
+    els.bossHud.classList.add('hidden');
+    els.sealTypeInput.blur();
     if (reason === 'pit') {
       els.gameoverReason.textContent = 'FELL INTO A GAP';
       els.gameoverTitle.textContent = 'Watch the crumbled gaps!';
       els.gameoverSub.textContent =
         'Falling into a glowing gap defeats you right away. Use Space (or Jump) to leap across cleanly!';
+      els.btnRetry.textContent = 'Try Again (R)';
+    } else if (reason === 'boss') {
+      els.gameoverReason.textContent = 'DEFEATED IN BOSS ARENA';
+      els.gameoverTitle.textContent = `${bossName || 'The Boss'} overwhelmed you!`;
+      els.gameoverSub.textContent =
+        'Retry to restart right inside the Boss Arena with both your HP and the Boss HP restored to full!';
+      els.btnRetry.textContent = 'Retry Boss (R)';
     } else {
       els.gameoverReason.textContent = 'OUT OF HP';
       els.gameoverTitle.textContent = 'Guardians overwhelmed you!';
       els.gameoverSub.textContent =
         'Dodge enemy magic shots, collect emerald +30% HP crystals, and avoid wrong letters.';
+      els.btnRetry.textContent = 'Try Again (R)';
     }
     els.gameoverOverlay.classList.remove('hidden');
   },
 });
+
+window.__engine = engine;
 
 function startStageByIndex(idx) {
   currentStageIndex = Math.max(0, Math.min(STAGES.length - 1, idx));
@@ -228,19 +351,43 @@ function startStageByIndex(idx) {
   selectedWorldId = stage.worldId;
   prevStageId = null;
   prevMask = [];
+  prevPhase = null;
+  lastGameOverReason = null;
 
   els.menuOverlay.classList.add('hidden');
   els.clearOverlay.classList.add('hidden');
   els.gameoverOverlay.classList.add('hidden');
+  els.bossHud.classList.add('hidden');
+  els.sealPromptPanel.classList.add('hidden');
+  els.sealTypeInput.blur();
   els.hud.classList.remove('hidden');
   els.toast.classList.add('hidden');
 
   engine.loadStage(stage);
 }
 
+function handleRetry() {
+  if (lastGameOverReason === 'boss') {
+    lastGameOverReason = null;
+    prevPhase = null;
+    els.gameoverOverlay.classList.add('hidden');
+    els.sealPromptPanel.classList.add('hidden');
+    els.hud.classList.remove('hidden');
+    els.toast.classList.add('hidden');
+    engine.retryBossArena();
+  } else {
+    startStageByIndex(currentStageIndex);
+  }
+}
+
 function openMenu() {
   engine.stop();
+  prevPhase = null;
+  lastGameOverReason = null;
   els.hud.classList.add('hidden');
+  els.bossHud.classList.add('hidden');
+  els.sealPromptPanel.classList.add('hidden');
+  els.sealTypeInput.blur();
   els.clearOverlay.classList.add('hidden');
   els.gameoverOverlay.classList.add('hidden');
   els.menuOverlay.classList.remove('hidden');
@@ -314,14 +461,60 @@ els.btnNextStage.onclick = () => startStageByIndex(currentStageIndex + 1);
 els.btnReplayClear.onclick = () => startStageByIndex(currentStageIndex);
 els.btnStagesClear.onclick = openMenu;
 
-els.btnRetry.onclick = () => startStageByIndex(currentStageIndex);
+els.btnRetry.onclick = handleRetry;
 els.btnStagesFail.onclick = openMenu;
 
+els.sealTypeInput.addEventListener('input', () => {
+  els.sealTypeError.classList.add('hidden');
+});
+
+els.sealTypeForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const res = engine.submitBossSealAnswer(els.sealTypeInput.value);
+  if (!res.ok) {
+    els.sealTypeError.textContent = res.empty
+      ? 'Type the geometry figure name first — unlimited tries!'
+      : 'Incorrect spelling — try again! (Unlimited tries, no need to refight the boss)';
+    els.sealTypeError.classList.remove('hidden');
+    els.sealPromptPanel.classList.remove('shake');
+    void els.sealPromptPanel.offsetWidth;
+    els.sealPromptPanel.classList.add('shake');
+    els.sealTypeInput.focus();
+    els.sealTypeInput.select();
+  } else {
+    els.sealTypeError.classList.add('hidden');
+    els.sealTypeInput.blur();
+  }
+});
+
+els.canvasWrap.addEventListener('pointerdown', () => {
+  if (engine.phase === 'boss_seal_prompt' && els.menuOverlay.classList.contains('hidden')) {
+    setTimeout(() => els.sealTypeInput.focus(), 0);
+  }
+});
+
 window.addEventListener('keydown', (e) => {
+  if (document.activeElement === els.sealTypeInput) {
+    if (e.code === 'Escape') {
+      els.sealTypeInput.blur();
+      openMenu();
+    }
+    return;
+  }
+  if (engine.phase === 'boss_seal_prompt' && els.menuOverlay.classList.contains('hidden')) {
+    if (e.code === 'Escape') {
+      openMenu();
+      return;
+    }
+    if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      els.sealTypeInput.focus();
+      return;
+    }
+  }
   if (e.code === 'Escape' && els.menuOverlay.classList.contains('hidden')) {
     openMenu();
   } else if (e.code === 'KeyR' && !els.gameoverOverlay.classList.contains('hidden')) {
-    startStageByIndex(currentStageIndex);
+    handleRetry();
   }
 });
 
