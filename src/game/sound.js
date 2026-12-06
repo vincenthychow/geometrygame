@@ -51,7 +51,12 @@ class SoundFX {
   }
 
   wrong() {
-    this.tone(190, 0.22, 'sawtooth', 0.1, 110);
+    this.tone(235, 0.16, 'sawtooth', 0.16, 135);
+    this.tone(176, 0.18, 'square', 0.11, 98);
+    setTimeout(() => {
+      this.tone(185, 0.28, 'sawtooth', 0.16, 88);
+      this.tone(132, 0.3, 'square', 0.11, 68);
+    }, 115);
   }
 
   hint() {

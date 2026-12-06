@@ -692,3 +692,12 @@ export function getRequiredTiles(target) {
     .split('')
     .filter((ch) => ch !== ' ' && ch !== '-');
 }
+
+export function resolveAssetUrl(path) {
+  if (!path) return '';
+  const isStandalone = typeof __STANDALONE__ !== 'undefined' && __STANDALONE__;
+  if (isStandalone && path.startsWith('./assets/')) {
+    return './public/' + path.slice(2);
+  }
+  return path;
+}
