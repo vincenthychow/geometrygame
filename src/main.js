@@ -4,9 +4,19 @@ import { GameEngine } from './game/GameEngine.js';
 const LEGACY_STORAGE_KEY = 'f1_geometry_seal_cleared_v1';
 const STARS_STORAGE_KEY = 'f1_geometry_seal_stars_v2';
 
+const WORLD_CRESTS = {
+  'sky-temple': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>`,
+  'crystal-grove': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12,2 19,9 12,22 5,9" fill="currentColor" fill-opacity="0.35"/><polyline points="5,9 12,12 19,9"/><line x1="12" y1="2" x2="12" y2="22"/></svg>`,
+  'starlight-spire': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15.5 4.5a7.5 7.5 0 1 0 4 13.8A6.2 6.2 0 0 1 15.5 4.5z" fill="currentColor" fill-opacity="0.45"/><polygon points="17.5,3 18.4,5.4 21,6.2 18.4,7 17.5,9.4 16.6,7 14,6.2 16.6,5.4" fill="currentColor" stroke="none"/></svg>`,
+  'frost-citadel': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="12" y1="2" x2="12" y2="22"/><line x1="3.3" y1="7" x2="20.7" y2="17"/><line x1="20.7" y1="7" x2="3.3" y2="17"/><polyline points="9.5,4.5 12,7 14.5,4.5"/><polyline points="9.5,19.5 12,17 14.5,19.5"/></svg>`,
+  'dragonfire-keep': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12.5 2.5C14.5 6 18.5 8.2 18.5 13.2a6.5 6.5 0 1 1-13 0c0-2.6 1.4-4.7 3.1-6.2-.1 2 .8 3.2 2 3.7-.3-2.5.4-5.4 1.9-8.2z" fill="currentColor" fill-opacity="0.4"/></svg>`,
+};
+
 const els = {
   canvasWrap: document.getElementById('canvas-wrap'),
   hud: document.getElementById('hud'),
+  barRealmCrest: document.getElementById('bar-realm-crest'),
+  sealRealmCrest: document.getElementById('seal-realm-crest'),
   worldPill: document.getElementById('world-pill'),
   stageNum: document.getElementById('stage-num'),
   wordSlots: document.getElementById('word-slots'),
@@ -121,6 +131,12 @@ function formatStarsHtml(count) {
 const engine = new GameEngine(els.canvasWrap, {
   onHudUpdate({ stage, world, collectedMask, hp, maxHp, enemyLevel, progress }) {
     document.documentElement.style.setProperty('--accent', world.accent);
+    els.hud.dataset.worldTheme = world.theme;
+    els.clearOverlay.dataset.worldTheme = world.theme;
+    const crestSvg = WORLD_CRESTS[world.theme] || '';
+    els.barRealmCrest.innerHTML = crestSvg;
+    els.sealRealmCrest.innerHTML = crestSvg;
+
     els.worldPill.textContent = world.shortName;
     els.stageNum.textContent = `Stage ${stage.id}`;
     els.sealFigureImg.src = stage.figure;
