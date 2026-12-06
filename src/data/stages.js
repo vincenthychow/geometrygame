@@ -166,6 +166,14 @@ export const STAGES = [
     bait: ['O', 'R', 'S', 'B', 'X'],
     note: 'An acute angle is greater than 0° and less than 90°.',
     difficulty: 1,
+    boss: {
+      name: 'Solwing Seraph-Hawk',
+      sprite: './assets/bosses/b1_1_solwing_seraph_hawk.png',
+      locus: 'figure8',
+      single: { name: 'Sun-Beak Piercer', style: 'lance', speed: 15.5, size: 0.34, color: '#FFD166' },
+      wide: { name: 'Gilded Pinion Fan', pattern: 'fan5', speed: 12.2, color: '#FFB703' },
+      aoe: { name: 'Acute Solar Wedge', shape: 'wedge_acute', telegraph: 1.35, color: '#FFD166' },
+    },
   },
   {
     id: '1.2',
@@ -175,6 +183,14 @@ export const STAGES = [
     bait: ['O', 'U', 'S', 'F', 'X'],
     note: 'A right angle is exactly 90°, marked with a small square.',
     difficulty: 1,
+    boss: {
+      name: 'Aegis Archon Construct',
+      sprite: './assets/bosses/b1_2_aegis_archon_construct.png',
+      locus: 'ellipse',
+      single: { name: 'Gavel Bolt', style: 'heavy', speed: 14.2, size: 0.44, color: '#FFE066' },
+      wide: { name: 'Shield Cross-Volley', pattern: 'twin_row', speed: 11.8, color: '#FFD166' },
+      aoe: { name: 'Sanctum Quadrant Slam', shape: 'cross_quad', telegraph: 1.4, color: '#FFB703' },
+    },
   },
   {
     id: '1.3',
@@ -184,6 +200,14 @@ export const STAGES = [
     bait: ['R', 'C', 'F', 'I', 'X'],
     note: 'An obtuse angle is greater than 90° and less than 180°.',
     difficulty: 1,
+    boss: {
+      name: 'Aureole Sun-Griffin',
+      sprite: './assets/bosses/b1_3_aureole_sun_manta.png',
+      locus: 'u_arc',
+      single: { name: 'Cloud-Pearl Shot', style: 'orb', speed: 14.8, size: 0.38, color: '#FFD166' },
+      wide: { name: 'Horizon Wing Wave', pattern: 'fan7', speed: 11.5, color: '#FFA94D' },
+      aoe: { name: 'Broad Sundial Halo', shape: 'wedge_obtuse', telegraph: 1.4, color: '#FFD166' },
+    },
   },
   {
     id: '1.4',
@@ -193,6 +217,14 @@ export const STAGES = [
     bait: ['O', 'U', 'C', 'F', 'X'],
     note: 'A straight angle is exactly 180° (two opposite rays in a straight line).',
     difficulty: 2,
+    boss: {
+      name: 'Equinox Six-Wing Seraph',
+      sprite: './assets/bosses/b1_4_equinox_twin_chariot.png',
+      locus: 'ellipse',
+      single: { name: 'Meridian Arrow', style: 'lance', speed: 16.0, size: 0.34, color: '#FFF3B0' },
+      wide: { name: 'Horizon Curtain', pattern: 'curtain6', speed: 11.4, color: '#FFD166' },
+      aoe: { name: 'Equinox Seeker Band', shape: 'h_band', telegraph: 1.3, color: '#FFB703' },
+    },
   },
   {
     id: '1.5',
@@ -202,6 +234,14 @@ export const STAGES = [
     bait: ['O', 'I', 'B', 'U', 'T'],
     note: 'A reflex angle is greater than 180° and less than 360° (notice the long outer arc!).',
     difficulty: 2,
+    boss: {
+      name: 'Carillon Tri-Chimera',
+      sprite: './assets/bosses/b1_5_carillon_bell_gargoyle.png',
+      locus: 'pendulum',
+      single: { name: 'Chime Sphere', style: 'orb', speed: 14.5, size: 0.42, color: '#FFD166' },
+      wide: { name: 'Over-Arc Resonance', pattern: 'crescent5', speed: 12.0, color: '#FF9F1C' },
+      aoe: { name: 'Outer-Halo Toll', shape: 'horseshoe', telegraph: 1.45, color: '#FFD166' },
+    },
   },
   {
     id: '1.6',
@@ -211,6 +251,14 @@ export const STAGES = [
     bait: ['I', 'F', 'S', 'X', 'T'],
     note: 'A round angle is a full turn of 360°.',
     difficulty: 2,
+    boss: {
+      name: 'Helios Zenith Sun-Dragon',
+      sprite: './assets/bosses/b1_6_helios_zenith_astrolabe.png',
+      locus: 'figure8',
+      single: { name: 'Zenith Flare', style: 'heavy', speed: 15.2, size: 0.44, color: '#FFF3B0' },
+      wide: { name: 'Solstice Radial Spray', pattern: 'fan8', speed: 11.6, color: '#FFD166' },
+      aoe: { name: 'Full-Turn Corona Nova', shape: 'circle', telegraph: 1.5, color: '#FFB703' },
+    },
   },
 
   // ================= WORLD 2: TRIANGLES =================
@@ -222,6 +270,14 @@ export const STAGES = [
     bait: ['S', 'O', 'C', 'B', 'H'],
     note: 'An equilateral triangle has all 3 sides equal in length (3 matching ticks).',
     difficulty: 2,
+    boss: {
+      name: 'Tri-Prism Monarch',
+      sprite: './assets/bosses/b2_1_tri_prism_monarch.png',
+      locus: 'figure8',
+      single: { name: 'Prism Dart', style: 'lance', speed: 15.6, size: 0.34, color: '#4EF2D2' },
+      wide: { name: 'Tri-Facet Volley', pattern: 'twin_fan6', speed: 12.0, color: '#FF70D9' },
+      aoe: { name: 'Equilateral Resonance', shape: 'triangle_eq', telegraph: 1.35, color: '#4EF2D2' },
+    },
   },
   {
     id: '2.2',
@@ -231,6 +287,14 @@ export const STAGES = [
     bait: ['Q', 'U', 'B', 'H', 'P'],
     note: 'An isosceles triangle has 2 equal sides (2 matching ticks).',
     difficulty: 2,
+    boss: {
+      name: 'Twin-Bough Elder Treant',
+      sprite: './assets/bosses/b2_2_twin_bough_treant.png',
+      locus: 'u_arc',
+      single: { name: 'Amber Sap-Seed', style: 'orb', speed: 14.6, size: 0.4, color: '#FF70D9' },
+      wide: { name: 'Twin-Branch Lash', pattern: 'cross_fan6', speed: 11.8, color: '#4EF2D2' },
+      aoe: { name: 'Rootbound Spire Wedge', shape: 'wedge_iso', telegraph: 1.45, color: '#4EF2D2' },
+    },
   },
   {
     id: '2.3',
@@ -240,6 +304,14 @@ export const STAGES = [
     bait: ['O', 'Q', 'U', 'B', 'H'],
     note: 'A scalene triangle has all 3 sides of different lengths (no equal-side ticks).',
     difficulty: 2,
+    boss: {
+      name: 'Crag-Shard Moss Colossus',
+      sprite: './assets/bosses/b2_3_crag_shard_behemoth.png',
+      locus: 'serpentine',
+      single: { name: 'Crystal Shard Spit', style: 'lance', speed: 15.4, size: 0.36, color: '#4EF2D2' },
+      wide: { name: 'Jagged Splinter Scatter', pattern: 'scatter5', speed: 12.2, color: '#FF70D9' },
+      aoe: { name: 'Shatter-Fault Zone', shape: 'triangle_skew', telegraph: 1.3, color: '#FF70D9' },
+    },
   },
   {
     id: '2.4',
@@ -249,6 +321,14 @@ export const STAGES = [
     bait: ['O', 'S', 'B', 'H', 'Q'],
     note: 'An acute-angled triangle has all 3 interior angles acute (< 90°).',
     difficulty: 3,
+    boss: {
+      name: 'Needle-Briar Crystal Centaur',
+      sprite: './assets/bosses/b2_4_needle_briar_mantis.png',
+      locus: 'figure8',
+      single: { name: 'Thorn Stinger', style: 'lance', speed: 16.4, size: 0.34, color: '#76FFE8' },
+      wide: { name: 'Spear Wind-Blades', pattern: 'crescent4', speed: 12.6, color: '#4EF2D2' },
+      aoe: { name: 'Cross-Spear Thicket', shape: 'triangle_eq', telegraph: 1.25, color: '#4EF2D2' },
+    },
   },
   {
     id: '2.5',
@@ -258,6 +338,14 @@ export const STAGES = [
     bait: ['O', 'S', 'U', 'C', 'B'],
     note: 'A right-angled triangle has one 90° right angle.',
     difficulty: 3,
+    boss: {
+      name: 'Canopy Elder-Oak Sovereign',
+      sprite: './assets/bosses/b2_5_geode_cliff_tortoise.png',
+      locus: 'ellipse',
+      single: { name: 'Geode Boulder', style: 'heavy', speed: 14.0, size: 0.45, color: '#4EF2D2' },
+      wide: { name: 'Bough Shard Spray', pattern: 'fan5', speed: 12.0, color: '#FF70D9' },
+      aoe: { name: 'Tectonic Corner Slam', shape: 'cross_quad', telegraph: 1.5, color: '#4EF2D2' },
+    },
   },
   {
     id: '2.6',
@@ -267,6 +355,14 @@ export const STAGES = [
     bait: ['C', 'F', 'H', 'Q', 'V'],
     note: 'An obtuse-angled triangle has one obtuse angle (> 90°).',
     difficulty: 3,
+    boss: {
+      name: 'Emerald-Canopy Crystal Wyvern',
+      sprite: './assets/bosses/b2_6_canopy_nightshade_owl.png',
+      locus: 'u_arc',
+      single: { name: 'Moon-Spore Gaze', style: 'orb', speed: 15.0, size: 0.4, color: '#FF70D9' },
+      wide: { name: 'Canopy Crystal Gust', pattern: 'fan7', speed: 11.8, color: '#4EF2D2' },
+      aoe: { name: 'Spore-Cloud Bloom', shape: 'circle', telegraph: 1.4, color: '#FF70D9' },
+    },
   },
 
   // ================= WORLD 3: POLYGONS =================
@@ -278,6 +374,14 @@ export const STAGES = [
     bait: ['X', 'R', 'Q', 'U', 'I'],
     note: 'A concave polygon dents inward (at least one interior angle is a reflex angle).',
     difficulty: 3,
+    boss: {
+      name: 'Crescent-Maw Astral Kraken',
+      sprite: './assets/bosses/b3_1_crescent_astral_kraken.png',
+      locus: 'serpentine',
+      single: { name: 'Void-Star Bolt', style: 'orb', speed: 15.2, size: 0.38, color: '#FFD66B' },
+      wide: { name: 'Tentacle Star-Whip', pattern: 'crescent5', speed: 12.2, color: '#C9A0FF' },
+      aoe: { name: 'Star-Cave Vortex', shape: 'star_concave', telegraph: 1.35, color: '#C9A0FF' },
+    },
   },
   {
     id: '3.2',
@@ -287,6 +391,14 @@ export const STAGES = [
     bait: ['A', 'R', 'Q', 'U', 'I'],
     note: 'A convex polygon has all interior angles less than 180° (no inward dent).',
     difficulty: 3,
+    boss: {
+      name: 'Bulwark Constellation Golem',
+      sprite: './assets/bosses/b3_2_bulwark_constellation_golem.png',
+      locus: 'ellipse',
+      single: { name: 'Comet Fist', style: 'heavy', speed: 14.5, size: 0.45, color: '#FFD66B' },
+      wide: { name: 'Facet Star Barrage', pattern: 'twin_fan6', speed: 11.8, color: '#B589FF' },
+      aoe: { name: 'Astral Dome Field', shape: 'pentagon', telegraph: 1.4, color: '#D6B8FF' },
+    },
   },
   {
     id: '3.3',
@@ -296,24 +408,48 @@ export const STAGES = [
     bait: ['C', 'V', 'X', 'H', 'S'],
     note: 'An equilateral polygon has all sides equal (like a rhombus), even if its angles differ.',
     difficulty: 3,
+    boss: {
+      name: 'Nebula Star-Medusa',
+      sprite: './assets/bosses/b3_3_diamond_loom_sphinx.png',
+      locus: 'figure8',
+      single: { name: 'Star-Needle', style: 'lance', speed: 16.0, size: 0.34, color: '#FFD66B' },
+      wide: { name: 'Rhombus Thread Split', pattern: 'fan5', speed: 12.4, color: '#D6B8FF' },
+      aoe: { name: 'Grand Rhombus Sigil', shape: 'rhombus', telegraph: 1.35, color: '#FFD66B' },
+    },
   },
   {
     id: '3.4',
     worldId: 'polygons',
-    target: 'equiangular polygon',
+    target: 'rectangle',
     figure: './assets/figures/F16-equiangular-polygon-rectangle.png',
-    bait: ['T', 'C', 'V', 'X', 'S'],
-    note: 'An equiangular polygon has all interior angles equal (like a rectangle), even if sides differ.',
+    bait: ['S', 'Q', 'U', 'O', 'P', 'H'],
+    note: 'A rectangle has 4 right angles (90°) and opposite sides equal in length.',
     difficulty: 3,
+    boss: {
+      name: 'Omniscient Astral Beholder',
+      sprite: './assets/bosses/b3_4_grimoire_grand_archivist.png',
+      locus: 'u_arc',
+      single: { name: 'Ocular Ray-Orb', style: 'orb', speed: 15.0, size: 0.42, color: '#FFD66B' },
+      wide: { name: 'Stargaze Curtain', pattern: 'curtain6', speed: 11.6, color: '#C9A0FF' },
+      aoe: { name: 'Runic Tablet Press', shape: 'rect', telegraph: 1.45, color: '#C9A0FF' },
+    },
   },
   {
     id: '3.5',
     worldId: 'polygons',
-    target: 'regular polygon',
+    target: 'square',
     figure: './assets/figures/F17-regular-polygon-square.png',
-    bait: ['Q', 'I', 'C', 'V', 'X'],
-    note: 'A regular polygon is BOTH equilateral (equal sides) and equiangular (equal angles), such as a square.',
+    bait: ['C', 'T', 'N', 'G', 'L', 'P'],
+    note: 'A square has 4 right angles (90°) and all 4 sides equal in length.',
     difficulty: 4,
+    boss: {
+      name: 'Tesseract Star-Titan',
+      sprite: './assets/bosses/b3_5_tesseract_spire_warden.png',
+      locus: 'figure8',
+      single: { name: 'Obelisk Ray-Orb', style: 'heavy', speed: 15.4, size: 0.42, color: '#D6B8FF' },
+      wide: { name: 'Four-Fold Volley', pattern: 'twin_row', speed: 12.0, color: '#FFD66B' },
+      aoe: { name: 'Four-Corner Seal Matrix', shape: 'square', telegraph: 1.4, color: '#FFD66B' },
+    },
   },
   {
     id: '3.6',
@@ -323,6 +459,14 @@ export const STAGES = [
     bait: ['Q', 'I', 'C', 'H', 'X'],
     note: 'A regular hexagon is also a regular polygon — all 6 sides and all 6 angles are equal!',
     difficulty: 4,
+    boss: {
+      name: 'Hex-Crown Void Dragon',
+      sprite: './assets/bosses/b3_6_hex_crown_sovereign.png',
+      locus: 'ellipse',
+      single: { name: 'Polaris Lance', style: 'lance', speed: 16.2, size: 0.36, color: '#FFF0A5' },
+      wide: { name: 'Six-Star Curtain', pattern: 'twin_fan6', speed: 12.2, color: '#C9A0FF' },
+      aoe: { name: 'Honeycomb Star-Array', shape: 'hexagon', telegraph: 1.5, color: '#FFD66B' },
+    },
   },
 
   // ================= WORLD 4: SOLIDS =================
@@ -334,6 +478,14 @@ export const STAGES = [
     bait: ['I', 'S', 'M', 'A', 'C'],
     note: 'A polyhedron is a 3D solid bounded completely by flat polygonal faces.',
     difficulty: 4,
+    boss: {
+      name: 'Icosa-Core Frost Colossus',
+      sprite: './assets/bosses/b4_1_icosa_frost_colossus.png',
+      locus: 'u_arc',
+      single: { name: 'Hailstone Shot', style: 'heavy', speed: 14.8, size: 0.44, color: '#7CE8FF' },
+      wide: { name: 'Facet Shrapnel Sweep', pattern: 'twin_fan6', speed: 12.2, color: '#A5F3FF' },
+      aoe: { name: 'Permafrost Shatter-Ring', shape: 'octagon', telegraph: 1.4, color: '#7CE8FF' },
+    },
   },
   {
     id: '4.2',
@@ -343,6 +495,14 @@ export const STAGES = [
     bait: ['Y', 'O', 'A', 'D', 'L'],
     note: 'A prism is a polyhedron with two parallel congruent bases and uniform cross-section.',
     difficulty: 4,
+    boss: {
+      name: 'Aurora Prism-Wyrm',
+      sprite: './assets/bosses/b4_2_aurora_prism_wyrm.png',
+      locus: 'figure8',
+      single: { name: 'Refracted Icicle', style: 'lance', speed: 16.0, size: 0.34, color: '#72EFDD' },
+      wide: { name: 'Spectrum Frost Fan', pattern: 'fan5', speed: 12.5, color: '#A5F3FF' },
+      aoe: { name: 'Glacial Corridor', shape: 'v_corridor', telegraph: 1.35, color: '#7CE8FF' },
+    },
   },
   {
     id: '4.3',
@@ -352,6 +512,14 @@ export const STAGES = [
     bait: ['O', 'S', 'L', 'H', 'N'],
     note: 'A pyramid is a polyhedron with one polygonal base and triangular faces meeting at one apex.',
     difficulty: 4,
+    boss: {
+      name: 'Glacial Core Juggernaut',
+      sprite: './assets/bosses/b4_3_apex_rime_pharaoh.png',
+      locus: 'ellipse',
+      single: { name: 'Cryo-Fist Bolt', style: 'heavy', speed: 15.0, size: 0.42, color: '#7CE8FF' },
+      wide: { name: 'Four-Winds Curtain', pattern: 'fan5', speed: 12.2, color: '#B8F2FF' },
+      aoe: { name: 'Pyramid Drop', shape: 'square', telegraph: 1.45, color: '#7CE8FF' },
+    },
   },
   {
     id: '4.4',
@@ -361,6 +529,14 @@ export const STAGES = [
     bait: ['P', 'O', 'H', 'S', 'M'], // polyhedron bait!
     note: 'A circular cylinder has curved surfaces — it is NOT a polyhedron!',
     difficulty: 4,
+    boss: {
+      name: 'Boreal Frost-Wyrm Sovereign',
+      sprite: './assets/bosses/b4_4_boreal_pillar_mammoth.png',
+      locus: 'u_arc',
+      single: { name: 'Glacier Ice-Spear', style: 'lance', speed: 15.8, size: 0.36, color: '#A5F3FF' },
+      wide: { name: 'Blizzard Wing-Sweep', pattern: 'twin_fan6', speed: 12.0, color: '#7CE8FF' },
+      aoe: { name: 'Glacier Roller Crush', shape: 'circle', telegraph: 1.4, color: '#7CE8FF' },
+    },
   },
   {
     id: '4.5',
@@ -370,6 +546,14 @@ export const STAGES = [
     bait: ['P', 'Y', 'H', 'D', 'M'], // polyhedron & cylinder bait!
     note: 'A circular cone has a curved lateral surface — it is NOT a polyhedron!',
     difficulty: 4,
+    boss: {
+      name: 'Vortex Ice-Valkyrie',
+      sprite: './assets/bosses/b4_5_vortex_ice_valkyrie.png',
+      locus: 'figure8',
+      single: { name: 'Spiral Stalactite', style: 'lance', speed: 16.2, size: 0.34, color: '#7CE8FF' },
+      wide: { name: 'Gale Lance Fan', pattern: 'fan5', speed: 12.6, color: '#72EFDD' },
+      aoe: { name: 'Whiteout Cyclone Funnel', shape: 'circle', telegraph: 1.3, color: '#A5F3FF' },
+    },
   },
   {
     id: '4.6',
@@ -379,6 +563,14 @@ export const STAGES = [
     bait: ['P', 'O', 'L', 'Y', 'D', 'N'], // polyhedron bait!
     note: 'A sphere is completely curved with no flat faces — it is NOT a polyhedron!',
     difficulty: 4,
+    boss: {
+      name: 'Boreal Hail-Sovereign',
+      sprite: './assets/bosses/b4_6_boreal_hail_sovereign.png',
+      locus: 'ellipse',
+      single: { name: 'Cryo-Globe', style: 'heavy', speed: 15.0, size: 0.45, color: '#A5F3FF' },
+      wide: { name: 'Hail Ring-Burst', pattern: 'fan7', speed: 11.8, color: '#7CE8FF' },
+      aoe: { name: 'Absolute-Zero Nova', shape: 'circle', telegraph: 1.5, color: '#72EFDD' },
+    },
   },
 
   // ================= WORLD 5: MIXED FINAL SEAL =================
@@ -390,6 +582,14 @@ export const STAGES = [
     bait: ['O', 'B', 'T', 'U', 'S', 'I'],
     note: 'Finale 1: Watch the long outer arc — reflex angle, not obtuse!',
     difficulty: 5,
+    boss: {
+      name: 'Cinder-Wing Gargoyle Overlord',
+      sprite: './assets/bosses/b5_1_cinder_gargoyle_overlord.png',
+      locus: 'pendulum',
+      single: { name: 'Magma Spit', style: 'orb', speed: 15.6, size: 0.4, color: '#FF9E44' },
+      wide: { name: 'Hellwing Cinder Sweep', pattern: 'crescent6', speed: 12.4, color: '#FF5252' },
+      aoe: { name: 'Molten Horseshoe Ring', shape: 'horseshoe', telegraph: 1.35, color: '#FF6B35' },
+    },
   },
   {
     id: '5.2',
@@ -399,6 +599,14 @@ export const STAGES = [
     bait: ['Q', 'U', 'B', 'H', 'P', 'V'],
     note: 'Finale 2: Exactly two matching tick marks = isosceles triangle.',
     difficulty: 5,
+    boss: {
+      name: 'Cinder-Hound Magma Beast',
+      sprite: './assets/bosses/b5_2_twin_fang_cerberus_drake.png',
+      locus: 'figure8',
+      single: { name: 'Fused Firebolt', style: 'lance', speed: 16.2, size: 0.38, color: '#FFD166' },
+      wide: { name: 'Dual-Fang Cross-Breath', pattern: 'cross_fan6', speed: 12.4, color: '#FF6B35' },
+      aoe: { name: 'Twin-Pyre Wedge', shape: 'wedge_iso', telegraph: 1.4, color: '#FF6B35' },
+    },
   },
   {
     id: '5.3',
@@ -408,6 +616,14 @@ export const STAGES = [
     bait: ['C', 'F', 'H', 'Q', 'V', 'P'],
     note: 'Finale 3: One angle > 90° = obtuse-angled triangle!',
     difficulty: 5,
+    boss: {
+      name: 'Obsidian Magma Colossus',
+      sprite: './assets/bosses/b5_3_ashcloud_dread_pterodon.png',
+      locus: 'u_arc',
+      single: { name: 'Pyroclast Boulder', style: 'heavy', speed: 15.2, size: 0.45, color: '#FF9E44' },
+      wide: { name: 'Ember-Storm Gust', pattern: 'fan7', speed: 12.0, color: '#FF5252' },
+      aoe: { name: 'Scorched-Sky Fan', shape: 'wedge_obtuse', telegraph: 1.3, color: '#FF6B35' },
+    },
   },
   {
     id: '5.4',
@@ -417,15 +633,31 @@ export const STAGES = [
     bait: ['X', 'R', 'Q', 'U', 'I', 'T'],
     note: 'Finale 4: Dents inward like a cave → concave polygon!',
     difficulty: 5,
+    boss: {
+      name: 'Halo-Crown Demon Overlord',
+      sprite: './assets/bosses/b5_4_caldera_magma_hydra.png',
+      locus: 'serpentine',
+      single: { name: 'Lava Globule', style: 'orb', speed: 15.8, size: 0.42, color: '#FF9E44' },
+      wide: { name: 'Abyssal Cross-Volley', pattern: 'cross_fan6', speed: 12.4, color: '#FF5252' },
+      aoe: { name: 'Crater Star-Eruption', shape: 'star_concave', telegraph: 1.45, color: '#FF6B35' },
+    },
   },
   {
     id: '5.5',
     worldId: 'finale',
     target: 'equiangular polygon',
-    figure: './assets/figures/F16-equiangular-polygon-rectangle.png',
+    figure: './assets/figures/F25-equiangular-polygon-pentagon.png',
     bait: ['T', 'C', 'V', 'X', 'S', 'H'],
-    note: 'Finale 5: Equal angles (4 right angles) with unequal adjacent sides = equiangular polygon.',
+    note: 'Finale 5: All 5 interior angles are equal (108°), while side lengths differ — an equiangular polygon that is NOT regular!',
     difficulty: 5,
+    boss: {
+      name: 'Caldera Flame-Naga',
+      sprite: './assets/bosses/b5_5_obsidian_bastion_ironclad.png',
+      locus: 'ellipse',
+      single: { name: 'Furnace Slug', style: 'heavy', speed: 15.6, size: 0.44, color: '#FFD166' },
+      wide: { name: 'Battlement Broadside', pattern: 'curtain6', speed: 12.0, color: '#FF6B35' },
+      aoe: { name: 'Foundry Slab Slam', shape: 'rect', telegraph: 1.45, color: '#FF6B35' },
+    },
   },
   {
     id: '5.6',
@@ -435,6 +667,14 @@ export const STAGES = [
     bait: ['P', 'O', 'H', 'M', 'S', 'T'],
     note: 'Final Seal Restored! Remember: circular cylinders, circular cones, and spheres are NOT polyhedra.',
     difficulty: 5,
+    boss: {
+      name: 'Ignis-Rex, Sovereign Dragon of the Seal',
+      sprite: './assets/bosses/b5_6_ignis_rex_dragon.png',
+      locus: 'figure8',
+      single: { name: 'Dragonheart Flare', style: 'heavy', speed: 16.4, size: 0.46, color: '#FFD166' },
+      wide: { name: 'Sovereign Roar Barrage', pattern: 'fan8', speed: 12.2, color: '#FF5252' },
+      aoe: { name: 'Cataclysm Flame-Pillar', shape: 'circle', telegraph: 1.5, color: '#FF6B35' },
+    },
   },
 ];
 
