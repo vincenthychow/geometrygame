@@ -6,6 +6,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { getRequiredTiles, getWorld, resolveAssetUrl } from '../data/stages.js';
 import { sfx } from './sound.js';
+import { createPlayerWizard, animatePlayerWizard, resetPlayerWizardPose } from './PlayerWizard.js';
 
 const GRAVITY = -32;
 const JUMP_VEL = 13.4;
@@ -193,6 +194,7 @@ export class GameEngine {
 
     // Game state & phase machine: 'runner' | 'boss_transition' | 'boss_fight' | 'boss_seal_prompt' | 'boss_sealing_anim'
     this.active = false;
+    this.paused = false;
     this.phase = 'runner';
     this.celebrating = false;
     this.celebrationTimer = 0;
@@ -288,392 +290,10 @@ export class GameEngine {
   }
 
   buildPlayer() {
-    const g = new THREE.Group();
-
-    const toon = (color, extra = {}) =>
-      new THREE.MeshToonMaterial({ color, gradientMap: this.toonMap, ...extra });
-
-    const purpleHoodMat = toon(0x6b3fa0, { side: THREE.DoubleSide });
-    const purpleMantleMat = toon(0x5b348e, { side: THREE.DoubleSide });
-    const tealTunicMat = toon(0x1e8f8a);
-    const tealTrimMat = toon(0x28bdb8);
-    const pantsMat = toon(0x2e3045);
-    const leatherMat = toon(0x7c4a2d);
-    const leatherDarkMat = toon(0x5c341d);
-    const brassMat = toon(0xd9aa4c);
-    const skinMat = toon(0xf4cfa8);
-    const hairMat = toon(0x8c5228);
-
-    const cyanGlowMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0.55, 1.85, 2.0),
-      toneMapped: false,
-    });
-    const violetGlowMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(1.55, 0.72, 1.95),
-      toneMapped: false,
-    });
-
-    // ---- Smooth geometry helpers ----
-    // Lathe from a spline-smoothed [radius, y] profile (bottom -> top)
-    const smoothLathe = (profile, radialSegs = 48, samples = 28) => {
-      const curve = new THREE.SplineCurve(profile.map(([r, y]) => new THREE.Vector2(r, y)));
-      return new THREE.LatheGeometry(curve.getPoints(samples), radialSegs);
-    };
-    // Tube along a curve whose radius tapers from r0 to r1
-    const taperedTube = (points, r0, r1, tubular = 32, radial = 20) => {
-      const curve = new THREE.CatmullRomCurve3(points);
-      const geo = new THREE.TubeGeometry(curve, tubular, 1, radial, false);
-      const pos = geo.attributes.position;
-      const v = new THREE.Vector3();
-      for (let i = 0; i <= tubular; i++) {
-        const t = i / tubular;
-        const center = curve.getPointAt(t);
-        const r = THREE.MathUtils.lerp(r0, r1, Math.pow(t, 0.85));
-        for (let j = 0; j <= radial; j++) {
-          const idx = i * (radial + 1) + j;
-          v.fromBufferAttribute(pos, idx).sub(center).multiplyScalar(r).add(center);
-          pos.setXYZ(idx, v.x, v.y, v.z);
-        }
-      }
-      geo.computeVertexNormals();
-      return geo;
-    };
-    const ring = (radius, tube, arc = Math.PI * 2) =>
-      new THREE.TorusGeometry(radius, tube, 12, 56, arc);
-    const shade = (mesh) => {
-      mesh.castShadow = true;
-      return mesh;
-    };
-
-    this.mageBody = new THREE.Group();
-    g.add(this.mageBody);
-
-    // ---- Legs & tall cuffed brown leather boots ----
-    const makeLeg = (side) => {
-      const leg = new THREE.Group();
-      leg.position.set(side * 0.16, 0.68, 0);
-
-      const pants = shade(new THREE.Mesh(new THREE.CapsuleGeometry(0.098, 0.2, 10, 20), pantsMat));
-      pants.position.y = -0.13;
-      leg.add(pants);
-
-      const bootShaft = shade(
-        new THREE.Mesh(
-          smoothLathe([
-            [0.082, -0.6],
-            [0.09, -0.5],
-            [0.096, -0.38],
-            [0.104, -0.27],
-          ], 32, 14),
-          leatherMat
-        )
-      );
-      leg.add(bootShaft);
-
-      const bootCuff = shade(new THREE.Mesh(ring(0.108, 0.032), leatherDarkMat));
-      bootCuff.rotation.x = Math.PI / 2;
-      bootCuff.scale.set(1, 1, 1.5);
-      bootCuff.position.y = -0.26;
-      leg.add(bootCuff);
-
-      const foot = shade(new THREE.Mesh(new THREE.SphereGeometry(0.1, 28, 18), leatherMat));
-      foot.scale.set(0.92, 0.62, 1.5);
-      foot.position.set(0, -0.615, -0.06);
-      leg.add(foot);
-
-      return leg;
-    };
-
-    this.leftLeg = makeLeg(-1);
-    this.rightLeg = makeLeg(1);
-    this.mageBody.add(this.leftLeg, this.rightLeg);
-
-    // ---- One-piece smoothly flared teal tunic ----
-    const tunic = shade(
-      new THREE.Mesh(
-        smoothLathe([
-          [0.418, 0.56],
-          [0.4, 0.64],
-          [0.355, 0.76],
-          [0.316, 0.88],
-          [0.304, 0.97],
-          [0.3, 1.1],
-          [0.286, 1.24],
-          [0.24, 1.34],
-          [0.14, 1.41],
-          [0.05, 1.44],
-        ]),
-        tealTunicMat
-      )
-    );
-    this.mageBody.add(tunic);
-
-    const tunicHem = shade(new THREE.Mesh(ring(0.41, 0.034), purpleHoodMat));
-    tunicHem.rotation.x = Math.PI / 2;
-    tunicHem.scale.set(1, 1, 1.25);
-    tunicHem.position.y = 0.575;
-    this.mageBody.add(tunicHem);
-
-    // ---- Rounded leather belt, buckle & fluttering belt tail ----
-    const belt = shade(new THREE.Mesh(ring(0.298, 0.045), leatherMat));
-    belt.rotation.x = Math.PI / 2;
-    belt.scale.set(1, 1, 1.05);
-    belt.position.y = 0.9;
-    this.mageBody.add(belt);
-
-    const beltBuckle = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.1, 0.05, 4, 0.018), brassMat);
-    beltBuckle.position.set(0, 0.9, -0.335);
-    this.mageBody.add(beltBuckle);
-
-    this.beltTail = new THREE.Group();
-    this.beltTail.position.set(-0.26, 0.88, 0.16);
-    this.beltTail.rotation.set(-0.45, 0, -0.52);
-    const beltStrap = new THREE.Mesh(new RoundedBoxGeometry(0.056, 0.4, 0.022, 3, 0.01), leatherMat);
-    beltStrap.position.y = -0.2;
-    const beltTip = new THREE.Mesh(new RoundedBoxGeometry(0.064, 0.046, 0.026, 3, 0.012), brassMat);
-    beltTip.position.y = -0.4;
-    this.beltTail.add(beltStrap, beltTip);
-    this.mageBody.add(this.beltTail);
-
-    // ---- Cross-body satchel strap (curved tube hugging the back) & rounded satchel ----
-    const satchelStrap = shade(
-      new THREE.Mesh(
-        taperedTube(
-          [
-            new THREE.Vector3(-0.24, 1.36, 0.12),
-            new THREE.Vector3(-0.14, 1.26, 0.27),
-            new THREE.Vector3(0.0, 1.1, 0.315),
-            new THREE.Vector3(0.12, 0.96, 0.34),
-          ],
-          0.026,
-          0.026,
-          32,
-          12
-        ),
-        leatherDarkMat
-      )
-    );
-    satchelStrap.scale.set(1, 1, 1);
-    this.mageBody.add(satchelStrap);
-
-    const satchel = new THREE.Group();
-    satchel.position.set(0.14, 0.84, 0.33);
-    satchel.rotation.set(0.08, 0.1, -0.08);
-    const bagBody = shade(new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.3, 0.16, 5, 0.06), leatherMat));
-    const bagFlap = new THREE.Mesh(new RoundedBoxGeometry(0.352, 0.15, 0.172, 5, 0.05), leatherDarkMat);
-    bagFlap.position.set(0, 0.085, 0.006);
-    const bagStrap = new THREE.Mesh(new RoundedBoxGeometry(0.062, 0.22, 0.18, 3, 0.02), leatherDarkMat);
-    bagStrap.position.set(0, 0.02, 0.006);
-    const bagBuckle = new THREE.Mesh(new RoundedBoxGeometry(0.085, 0.075, 0.036, 4, 0.014), brassMat);
-    bagBuckle.position.set(0, 0.0, 0.095);
-    satchel.add(bagBody, bagFlap, bagStrap, bagBuckle);
-    this.mageBody.add(satchel);
-
-    // ---- Rounded purple shoulder mantle with teal trim ----
-    const shoulderMantle = shade(
-      new THREE.Mesh(
-        smoothLathe([
-          [0.425, 1.22],
-          [0.405, 1.29],
-          [0.35, 1.355],
-          [0.27, 1.405],
-          [0.2, 1.43],
-        ]),
-        purpleMantleMat
-      )
-    );
-    shoulderMantle.scale.set(1.06, 1.0, 0.96);
-    this.mageBody.add(shoulderMantle);
-
-    const mantleEdgeTrim = new THREE.Mesh(ring(0.425, 0.024), tealTrimMat);
-    mantleEdgeTrim.rotation.x = Math.PI / 2;
-    mantleEdgeTrim.scale.set(1.06, 0.96, 1.0);
-    mantleEdgeTrim.position.y = 1.22;
-    this.mageBody.add(mantleEdgeTrim);
-
-    // ---- Short curved back capelet (wraps around the shoulders) ----
-    this.cape = new THREE.Group();
-    this.cape.position.set(0, 1.36, 0.0);
-    this.cape.rotation.x = -0.26;
-
-    const capeArc = 1.9;
-    const capeMesh = shade(
-      new THREE.Mesh(
-        new THREE.CylinderGeometry(0.31, 0.415, 0.3, 40, 6, true, -capeArc / 2, capeArc),
-        purpleMantleMat
-      )
-    );
-    capeMesh.position.y = -0.15;
-    capeMesh.scale.set(1.04, 1, 0.98);
-
-    const capeTrimGeo = ring(0.415, 0.022, capeArc);
-    capeTrimGeo.rotateX(Math.PI / 2);
-    capeTrimGeo.rotateY(capeArc / 2 - Math.PI / 2);
-    const capeTrim = new THREE.Mesh(capeTrimGeo, tealTrimMat);
-    capeTrim.position.y = -0.3;
-    capeTrim.scale.set(1.04, 1, 0.98);
-    this.cape.add(capeMesh, capeTrim);
-    this.mageBody.add(this.cape);
-
-    // ---- Head, hair peek & smooth pointed purple hood ----
-    this.headGroup = new THREE.Group();
-    this.headGroup.position.set(0, 1.56, 0);
-
-    const head = shade(new THREE.Mesh(new THREE.SphereGeometry(0.24, 36, 28), skinMat));
-    this.headGroup.add(head);
-
-    const hairPeek = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), hairMat);
-    hairPeek.scale.set(0.6, 1.25, 0.85);
-    hairPeek.position.set(0.2, 0.0, -0.08);
-    hairPeek.rotation.z = -0.5;
-    this.headGroup.add(hairPeek);
-
-    const hood = shade(
-      new THREE.Mesh(
-        new THREE.SphereGeometry(0.32, 40, 30, 0, Math.PI * 2, 0, Math.PI * 0.78),
-        purpleHoodMat
-      )
-    );
-    hood.position.set(0, 0.03, 0.03);
-    hood.rotation.x = 0.26;
-    this.headGroup.add(hood);
-
-    const hoodCollarTrim = new THREE.Mesh(ring(0.29, 0.026), tealTrimMat);
-    hoodCollarTrim.rotation.x = Math.PI / 2 + 0.18;
-    hoodCollarTrim.position.set(0, -0.15, 0.02);
-    this.headGroup.add(hoodCollarTrim);
-
-    // Smooth curved, tapering hood tail flowing back & down
-    this.hoodTip = new THREE.Group();
-    this.hoodTip.position.set(0, 0.1, 0.12);
-    this.hoodTip.rotation.x = -0.15;
-    const tipTube = shade(
-      new THREE.Mesh(
-        taperedTube(
-          [
-            new THREE.Vector3(0, 0.0, 0.0),
-            new THREE.Vector3(0, 0.03, 0.17),
-            new THREE.Vector3(0, -0.04, 0.32),
-            new THREE.Vector3(0, -0.17, 0.4),
-          ],
-          0.17,
-          0.012,
-          40,
-          24
-        ),
-        purpleHoodMat
-      )
-    );
-    this.hoodTip.add(tipTube);
-    this.headGroup.add(this.hoodTip);
-
-    this.mageBody.add(this.headGroup);
-
-    // ---- Arms: puffed teal sleeve, purple cuff, bare forearm, leather bracer & glove ----
-    const buildArmChain = () => {
-      const chain = new THREE.Group();
-      const sleeve = shade(new THREE.Mesh(new THREE.SphereGeometry(0.108, 24, 18), tealTunicMat));
-      sleeve.scale.set(1, 1.15, 1);
-      sleeve.position.y = -0.06;
-      const cuff = new THREE.Mesh(ring(0.084, 0.022), purpleHoodMat);
-      cuff.rotation.x = Math.PI / 2;
-      cuff.position.y = -0.15;
-      const forearm = shade(new THREE.Mesh(new THREE.CapsuleGeometry(0.058, 0.12, 8, 16), skinMat));
-      forearm.position.y = -0.24;
-      const bracer = shade(new THREE.Mesh(new THREE.CapsuleGeometry(0.069, 0.05, 8, 18), leatherDarkMat));
-      bracer.position.y = -0.32;
-      const glove = shade(new THREE.Mesh(new THREE.SphereGeometry(0.074, 20, 16), leatherMat));
-      glove.scale.set(1, 1.08, 0.95);
-      glove.position.y = -0.4;
-      chain.add(sleeve, cuff, forearm, bracer, glove);
-      return chain;
-    };
-
-    this.leftArm = new THREE.Group();
-    this.leftArm.position.set(-0.36, 1.27, 0);
-    this.leftArm.add(buildArmChain());
-    this.mageBody.add(this.leftArm);
-
-    this.rightArm = new THREE.Group();
-    this.rightArm.position.set(0.36, 1.27, -0.02);
-    const rChain = buildArmChain();
-    rChain.rotation.set(0.85, 0, -0.22);
-    rChain.updateMatrix();
-    this.rightArm.add(rChain);
-    const gloveTip = new THREE.Vector3(0, -0.4, 0).applyMatrix4(rChain.matrix);
-
-    // ---- Ornate cyan-lavender crystal wand (right hand) ----
-    this.wandGroup = new THREE.Group();
-    this.wandGroup.position.copy(gloveTip);
-    this.wandGroup.rotation.set(-0.92, 0, -0.28);
-
-    const wandHandle = shade(
-      new THREE.Mesh(
-        smoothLathe([
-          [0.034, -0.21],
-          [0.03, -0.1],
-          [0.028, 0.05],
-          [0.033, 0.2],
-        ], 20, 12),
-        purpleHoodMat
-      )
-    );
-    const pommelRing = new THREE.Mesh(ring(0.036, 0.014), brassMat);
-    pommelRing.rotation.x = Math.PI / 2;
-    pommelRing.position.y = -0.2;
-    const pommelGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), violetGlowMat);
-    pommelGem.scale.set(0.85, 1.35, 0.85);
-    pommelGem.position.y = -0.26;
-    const guardCollar = new THREE.Mesh(
-      smoothLathe([
-        [0.034, 0.18],
-        [0.05, 0.21],
-        [0.08, 0.24],
-        [0.07, 0.265],
-      ], 24, 10),
-      brassMat
-    );
-    const guardWings = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.06, 0.055, 4, 0.026), purpleHoodMat);
-    guardWings.position.y = 0.25;
-
-    this.wandCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), cyanGlowMat);
-    this.wandCrystal.scale.set(0.75, 2.0, 0.75);
-    this.wandCrystal.position.y = 0.46;
-
-    const crystalBaseShard = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), violetGlowMat);
-    crystalBaseShard.scale.set(0.8, 1.1, 0.8);
-    crystalBaseShard.position.y = 0.31;
-
-    this.wandHalo = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.014, 10, 48), cyanGlowMat);
-    this.wandHalo.position.y = 0.44;
-    this.wandHalo.rotation.x = Math.PI / 3;
-
-    this.wandGroup.add(
-      wandHandle,
-      pommelRing,
-      pommelGem,
-      guardCollar,
-      guardWings,
-      this.wandCrystal,
-      crystalBaseShard,
-      this.wandHalo
-    );
-    this.rightArm.add(this.wandGroup);
-    this.mageBody.add(this.rightArm);
-
-    g.scale.setScalar(0.68);
-    this.player = g;
+    this.playerRig = createPlayerWizard(THREE, RoundedBoxGeometry, this.toonMap);
+    this.player = this.playerRig.root;
+    this.playerShadow = this.playerRig.shadow;
     this.scene.add(this.player);
-
-    const shadowGeo = new THREE.CircleGeometry(0.42, 40);
-    const shadowMat = new THREE.MeshBasicMaterial({
-      color: 0x13192a,
-      transparent: true,
-      opacity: 0.36,
-      depthWrite: false,
-    });
-    this.playerShadow = new THREE.Mesh(shadowGeo, shadowMat);
-    this.playerShadow.rotation.x = -Math.PI / 2;
     this.scene.add(this.playerShadow);
   }
 
@@ -689,7 +309,7 @@ export class GameEngine {
     });
 
     window.addEventListener('keydown', (e) => {
-      if (!this.active) return;
+      if (!this.active || this.paused) return;
       if (
         this.phase === 'boss_seal_prompt' ||
         (document.activeElement && document.activeElement.tagName === 'INPUT')
@@ -698,7 +318,7 @@ export class GameEngine {
       }
       this.keys[e.code] = true;
       if (this.phase === 'runner') {
-        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        if (e.code === 'ArrowUp' || e.code === 'KeyW') {
           e.preventDefault();
           this.triggerJump();
         } else if (e.code === 'KeyJ' || e.code === 'KeyF') {
@@ -713,8 +333,7 @@ export class GameEngine {
           e.code === 'ArrowUp' ||
           e.code === 'ArrowDown' ||
           e.code === 'ArrowLeft' ||
-          e.code === 'ArrowRight' ||
-          e.code === 'Space'
+          e.code === 'ArrowRight'
         ) {
           e.preventDefault();
         }
@@ -735,7 +354,7 @@ export class GameEngine {
     });
 
     this.renderer.domElement.addEventListener('pointerdown', (e) => {
-      if (!this.active) return;
+      if (!this.active || this.paused) return;
       if (this.phase !== 'runner' && this.phase !== 'boss_fight') return;
       if (e.button === 0) {
         this.pointerShooting = true;
@@ -748,8 +367,32 @@ export class GameEngine {
     });
   }
 
+  setPaused(paused) {
+    const next = !!paused;
+    if (next && (!this.active || (this.phase !== 'runner' && this.phase !== 'boss_fight'))) {
+      return false;
+    }
+    if (this.paused === next) return this.paused;
+    this.paused = next;
+    if (this.paused) {
+      this.keys = {};
+      this.pointerShooting = false;
+    }
+    if (this.cb && this.cb.onPauseChange) {
+      this.cb.onPauseChange(this.paused);
+    }
+    return this.paused;
+  }
+
+  togglePause() {
+    if (!this.active || (this.phase !== 'runner' && this.phase !== 'boss_fight')) {
+      return false;
+    }
+    return this.setPaused(!this.paused);
+  }
+
   triggerJump() {
-    if (!this.active || this.phase !== 'runner') return;
+    if (!this.active || this.paused || this.phase !== 'runner') return;
     this.jumpBuffer = 0.14;
   }
 
@@ -757,7 +400,7 @@ export class GameEngine {
    * Playable character ONLY aims straight ahead along the path (or straight Up in Boss Arena)!
    */
   triggerShoot() {
-    if (!this.active || this.shootCooldown > 0) return;
+    if (!this.active || this.paused || this.shootCooldown > 0) return;
     if (this.phase !== 'runner' && this.phase !== 'boss_fight') return;
     this.shootCooldown = 0.2;
     this.castAnimTimer = 0.22;
@@ -827,7 +470,7 @@ export class GameEngine {
   }
 
   triggerHint() {
-    if (!this.active || this.phase !== 'runner') return;
+    if (!this.active || this.paused || this.phase !== 'runner') return;
     if (this.hintsUsed >= MAX_HINTS) {
       sfx.wrong();
       this.cb.onToast(`Maximum ${MAX_HINTS} hints used for this stage!`, 'bad');
@@ -926,10 +569,7 @@ export class GameEngine {
     this.shootCooldown = 0;
     this.castAnimTimer = 0;
     this.strafeLean = 0;
-    this.mageBody.position.set(0, 0, 0);
-    this.mageBody.rotation.set(0, 0, 0);
-    this.leftArm.rotation.set(0, 0, 0);
-    this.rightArm.rotation.set(0, 0, 0);
+    resetPlayerWizardPose(this.playerRig);
 
     while (this.stageGroup.children.length > 0) {
       this.stageGroup.remove(this.stageGroup.children[0]);
@@ -994,10 +634,12 @@ export class GameEngine {
     this.camera.lookAt(pathCenterX(startZ - 8), pathSurfaceY(startZ - 8) + 1.35, startZ - 8);
 
     this.active = true;
+    this.setPaused(false);
     this.emitHud();
   }
 
   stop() {
+    this.setPaused(false);
     this.active = false;
     this.phase = 'runner';
     this.celebrating = false;
@@ -2213,24 +1855,11 @@ export class GameEngine {
       this.sealRing.rotation.z += dt * 3.5;
     }
 
-    // Mage joyful victory hop & raised wand/arm
+    // Mage joyful victory hop & raised staff/arcane vortex
     const surfY = pathSurfaceY(this.playerPos.z) + 0.08;
     const hop = Math.abs(Math.sin(t * 7)) * 1.4;
     this.player.position.set(this.playerPos.x, surfY + hop, this.playerPos.z);
-    this.mageBody.rotation.z = 0;
-    this.mageBody.position.y = 0;
-    this.leftArm.rotation.x = -2.45;
-    this.leftArm.rotation.z = -0.22;
-    this.rightArm.rotation.x = -2.25;
-    this.rightArm.rotation.z = 0.22;
-    this.leftLeg.rotation.x = Math.sin(t * 7) * 0.25;
-    this.rightLeg.rotation.x = -Math.sin(t * 7) * 0.25;
-    this.cape.rotation.x = -0.44 - Math.sin(t * 14) * 0.12;
-    this.hoodTip.rotation.x = -0.26 - Math.sin(t * 16) * 0.1;
-    this.beltTail.rotation.x = -0.65 - Math.sin(t * 16) * 0.2;
-    this.beltTail.rotation.z = -0.58;
-    this.wandCrystal.rotation.y += dt * 8.5;
-    this.wandHalo.rotation.z += dt * 7.5;
+    animatePlayerWizard(this.playerRig, 'celebration', { t, elapsed: this.elapsed, hop }, dt);
     if (this.playerShadow) {
       this.playerShadow.visible = true;
       this.playerShadow.position.set(this.playerPos.x, surfY + 0.04, this.playerPos.z);
@@ -2591,41 +2220,19 @@ export class GameEngine {
     this.player.rotation.y = roadYaw;
 
     this.strafeLean = THREE.MathUtils.lerp(this.strafeLean, -mx * 0.14, Math.min(1, dt * 10));
-    this.mageBody.rotation.z = this.strafeLean;
-    this.headGroup.rotation.z = this.strafeLean * 0.45;
-
-    const strideFreq = slowing ? 8 : 15;
-    const strideAmp = slowing ? 0.35 : 0.55;
-    const flutterSpeed = slowing ? 8 : 13;
-    const airLift = this.grounded ? 0 : 0.24;
-
-    if (this.grounded) {
-      const swing = Math.sin(this.elapsed * strideFreq) * strideAmp;
-      this.leftLeg.rotation.x = swing;
-      this.rightLeg.rotation.x = -swing;
-      this.leftArm.rotation.x = -swing * 0.7;
-      this.leftArm.rotation.z = 0;
-      this.mageBody.position.y = Math.abs(Math.cos(this.elapsed * strideFreq)) * 0.045;
-    } else {
-      this.leftLeg.rotation.x *= 0.82;
-      this.rightLeg.rotation.x *= 0.82;
-      this.leftArm.rotation.x *= 0.82;
-      this.leftArm.rotation.z = -0.18;
-      this.mageBody.position.y *= 0.82;
-    }
-
     const castPulse = this.castAnimTimer > 0 ? Math.sin((this.castAnimTimer / 0.22) * Math.PI) : 0;
-    this.rightArm.rotation.x = -0.08 * Math.sin(this.elapsed * strideFreq) - castPulse * 0.48;
-    this.rightArm.rotation.z = 0;
-    this.wandCrystal.rotation.y += dt * (2.4 + castPulse * 10);
-    this.wandCrystal.scale.set(0.75 + castPulse * 0.25, 2.0 + castPulse * 0.45, 0.75 + castPulse * 0.25);
-    this.wandHalo.rotation.z += dt * (2.8 + castPulse * 12);
-    this.wandHalo.scale.setScalar(1.0 + castPulse * 0.4);
-
-    this.cape.rotation.x = -0.26 - airLift - Math.sin(this.elapsed * flutterSpeed) * 0.08;
-    this.hoodTip.rotation.x = -0.15 - airLift * 0.5 - Math.sin(this.elapsed * (flutterSpeed + 1)) * 0.06;
-    this.beltTail.rotation.x = -0.45 - airLift * 1.1 - Math.sin(this.elapsed * (flutterSpeed + 2)) * 0.18;
-    this.beltTail.rotation.z = -0.52 - Math.cos(this.elapsed * flutterSpeed) * 0.14;
+    animatePlayerWizard(
+      this.playerRig,
+      'runner',
+      {
+        elapsed: this.elapsed,
+        strafeLean: this.strafeLean,
+        grounded: this.grounded,
+        slowing,
+        castPulse,
+      },
+      dt
+    );
 
     if (shadowY > -100) {
       this.playerShadow.visible = true;
@@ -3193,6 +2800,7 @@ export class GameEngine {
 
   enterBossTransition() {
     if (this.phase !== 'runner') return;
+    this.setPaused(false);
     this.phase = 'boss_transition';
     this.bossTransitionTimer = 0;
     this.pointerShooting = false;
@@ -3244,10 +2852,7 @@ export class GameEngine {
     const lift = Math.sin(Math.min(1, t / 1.5) * Math.PI) * 1.4;
     this.player.position.set(this.playerPos.x, surfY + lift, this.playerPos.z);
     this.player.visible = true;
-    this.leftArm.rotation.x = -2.1;
-    this.rightArm.rotation.x = -2.2;
-    this.wandCrystal.rotation.y += dt * 9.0;
-    this.wandHalo.rotation.z += dt * 8.0;
+    animatePlayerWizard(this.playerRig, 'boss_transition', { t, elapsed: this.elapsed }, dt);
     if (this.playerShadow) {
       this.playerShadow.visible = true;
       this.playerShadow.position.set(this.playerPos.x, surfY + 0.04, this.playerPos.z);
@@ -3273,6 +2878,7 @@ export class GameEngine {
   }
 
   enterBossArena() {
+    this.setPaused(false);
     this.phase = 'boss_fight';
     this.keys = {};
     this.pointerShooting = false;
@@ -3347,10 +2953,7 @@ export class GameEngine {
     this.player.visible = true;
     this.player.position.copy(this.playerPos);
     this.player.rotation.set(0, 0, 0);
-    this.mageBody.position.set(0, 0, 0);
-    this.mageBody.rotation.set(0, 0, 0);
-    this.leftArm.rotation.set(0, 0, 0);
-    this.rightArm.rotation.set(0, 0, 0);
+    resetPlayerWizardPose(this.playerRig);
 
     // Spawn the Stage Boss (~3x width x ~2x height = ~6x regular enemy size)
     this.spawnStageBoss();
@@ -4158,32 +3761,18 @@ export class GameEngine {
     this.player.rotation.set(0, 0, 0);
 
     this.strafeLean = THREE.MathUtils.lerp(this.strafeLean, -mx * 0.14, Math.min(1, dt * 10));
-    this.mageBody.rotation.z = this.strafeLean;
-    this.headGroup.rotation.z = this.strafeLean * 0.4;
-
-    if (moving) {
-      const swing = Math.sin(this.elapsed * 14) * 0.48;
-      this.leftLeg.rotation.x = swing;
-      this.rightLeg.rotation.x = -swing;
-      this.leftArm.rotation.x = -swing * 0.6;
-      this.mageBody.position.y = Math.abs(Math.cos(this.elapsed * 14)) * 0.04;
-    } else {
-      this.leftLeg.rotation.x *= 0.82;
-      this.rightLeg.rotation.x *= 0.82;
-      this.leftArm.rotation.x *= 0.82;
-      this.mageBody.position.y = Math.sin(this.elapsed * 3.5) * 0.02;
-    }
-
     const castPulse = this.castAnimTimer > 0 ? Math.sin((this.castAnimTimer / 0.22) * Math.PI) : 0;
-    this.rightArm.rotation.x = -0.15 - castPulse * 0.52;
-    this.rightArm.rotation.z = 0;
-    this.wandCrystal.rotation.y += dt * (2.6 + castPulse * 10);
-    this.wandCrystal.scale.set(0.75 + castPulse * 0.25, 2.0 + castPulse * 0.45, 0.75 + castPulse * 0.25);
-    this.wandHalo.rotation.z += dt * (3.0 + castPulse * 12);
-    this.wandHalo.scale.setScalar(1.0 + castPulse * 0.4);
-    this.cape.rotation.x = -0.22 - Math.sin(this.elapsed * 10) * 0.07;
-    this.hoodTip.rotation.x = -0.14 - Math.sin(this.elapsed * 11) * 0.05;
-    this.beltTail.rotation.x = -0.42 - Math.sin(this.elapsed * 12) * 0.12;
+    animatePlayerWizard(
+      this.playerRig,
+      'boss_fight',
+      {
+        elapsed: this.elapsed,
+        strafeLean: this.strafeLean,
+        moving,
+        castPulse,
+      },
+      dt
+    );
 
     if (this.playerShadow) {
       this.playerShadow.visible = true;
@@ -4408,6 +3997,7 @@ export class GameEngine {
   }
 
   enterBossSealPrompt() {
+    this.setPaused(false);
     this.phase = 'boss_seal_prompt';
     this.keys = {};
     this.pointerShooting = false;
@@ -4447,12 +4037,7 @@ export class GameEngine {
     this.elapsed += dt;
     this.player.visible = true;
     this.player.rotation.set(0, 0, 0);
-    this.leftLeg.rotation.x *= 0.85;
-    this.rightLeg.rotation.x *= 0.85;
-    this.leftArm.rotation.x = -0.35;
-    this.rightArm.rotation.x = -1.15;
-    this.wandCrystal.rotation.y += dt * 4.5;
-    this.wandHalo.rotation.z += dt * 4.0;
+    animatePlayerWizard(this.playerRig, 'boss_seal_prompt', { elapsed: this.elapsed }, dt);
 
     if (this.boss) {
       // Smoothly pull staggered boss to top-center altar trembling
@@ -4594,10 +4179,7 @@ export class GameEngine {
     // Mage joyful casting & victory hop
     const hop = Math.abs(Math.sin(t * 7)) * 1.05;
     this.player.position.set(this.playerPos.x, 0.08 + hop, this.playerPos.z);
-    this.leftArm.rotation.x = -2.4;
-    this.rightArm.rotation.x = -2.3;
-    this.wandCrystal.rotation.y += dt * 10;
-    this.wandHalo.rotation.z += dt * 9;
+    animatePlayerWizard(this.playerRig, 'boss_sealing_anim', { t, elapsed: this.elapsed }, dt);
 
     // Climax sealing burst when the boss finishes absorbing into the seal
     if (t >= 1.55 && !this.bossSealingBurstDone) {
@@ -4622,17 +4204,19 @@ export class GameEngine {
   animate() {
     requestAnimationFrame(() => this.animate());
     const dt = Math.min(0.05, this.clock.getDelta());
-    if (this.phase === 'runner') {
-      if (this.active) this.update(dt);
-      else if (this.celebrating) this.updateCelebration(dt);
-    } else if (this.phase === 'boss_transition') {
-      if (this.active) this.updateBossTransition(dt);
-    } else if (this.phase === 'boss_fight') {
-      if (this.active) this.updateBossFight(dt);
-    } else if (this.phase === 'boss_seal_prompt') {
-      if (this.active) this.updateBossSealPrompt(dt);
-    } else if (this.phase === 'boss_sealing_anim') {
-      this.updateBossSealingFinale(dt);
+    if (!this.paused) {
+      if (this.phase === 'runner') {
+        if (this.active) this.update(dt);
+        else if (this.celebrating) this.updateCelebration(dt);
+      } else if (this.phase === 'boss_transition') {
+        if (this.active) this.updateBossTransition(dt);
+      } else if (this.phase === 'boss_fight') {
+        if (this.active) this.updateBossFight(dt);
+      } else if (this.phase === 'boss_seal_prompt') {
+        if (this.active) this.updateBossSealPrompt(dt);
+      } else if (this.phase === 'boss_sealing_anim') {
+        this.updateBossSealingFinale(dt);
+      }
     }
     this.composer.render();
   }

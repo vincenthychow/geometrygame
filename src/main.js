@@ -50,6 +50,7 @@ const els = {
   enemyLevelBadge: document.getElementById('enemy-level-badge'),
   toast: document.getElementById('feedback-toast'),
 
+  btnPause: document.getElementById('btn-pause'),
   btnMenu: document.getElementById('btn-menu'),
   btnJump: document.getElementById('btn-jump'),
   btnShoot: document.getElementById('btn-shoot'),
@@ -59,6 +60,11 @@ const els = {
   menuOverlay: document.getElementById('menu-overlay'),
   worldTabs: document.getElementById('world-tabs'),
   stageGrid: document.getElementById('stage-grid'),
+
+  pauseOverlay: document.getElementById('pause-overlay'),
+  btnResume: document.getElementById('btn-resume'),
+  btnRestartPause: document.getElementById('btn-restart-pause'),
+  btnTitlePause: document.getElementById('btn-title-pause'),
 
   clearOverlay: document.getElementById('clear-overlay'),
   clearConfetti: document.getElementById('clear-confetti'),
@@ -142,15 +148,18 @@ let lastGameOverReason = null;
 const RUNNER_CONTROLS_HTML = `
   <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
   <span><kbd>S</kbd> / <kbd>↓</kbd> Slow Down</span>
-  <span><kbd>Space</kbd> / <kbd>↑</kbd> Jump</span>
+  <span><kbd>W</kbd> / <kbd>↑</kbd> Jump</span>
   <span><kbd>J</kbd> / <kbd>Click</kbd> Shoot</span>
   <span><kbd>H</kbd> Hint (Max 3 · +3 Enemy Lv)</span>
+  <span><kbd>Space</kbd> Pause</span>
+  <span><kbd>Esc</kbd> Title</span>
 `;
 
 const BOSS_CONTROLS_HTML = `
   <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> Move (No Jump)</span>
   <span><kbd>J</kbd> / <kbd>F</kbd> / <kbd>Click</kbd> Shoot Up</span>
-  <span>Shoot drifting heal spirits for +30% HP!</span>
+  <span><kbd>Space</kbd> Pause</span>
+  <span><kbd>Esc</kbd> Title</span>
 `;
 
 function renderSealPatternHint(target) {
@@ -424,8 +433,18 @@ const engine = new GameEngine(els.canvasWrap, {
     els.clearOverlay.classList.remove('hidden');
   },
 
+  onPauseChange(paused) {
+    if (els.pauseOverlay) {
+      els.pauseOverlay.classList.toggle('hidden', !paused);
+    }
+    if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
+      document.activeElement.blur();
+    }
+  },
+
   onGameOver(reason, bossName = '') {
     lastGameOverReason = reason;
+    if (els.pauseOverlay) els.pauseOverlay.classList.add('hidden');
     els.sealPromptPanel.classList.add('hidden');
     els.bossHud.classList.add('hidden');
     els.sealTypeInput.blur();
@@ -433,7 +452,7 @@ const engine = new GameEngine(els.canvasWrap, {
       els.gameoverReason.textContent = 'FELL INTO A GAP';
       els.gameoverTitle.textContent = 'Watch the crumbled gaps!';
       els.gameoverSub.textContent =
-        'Falling into a glowing gap defeats you right away. Use Space (or Jump) to leap across cleanly!';
+        'Falling into a glowing gap defeats you right away. Use W / ↑ (or Jump) to leap across cleanly!';
       els.btnRetry.textContent = 'Try Again (R)';
     } else if (reason === 'boss') {
       els.gameoverReason.textContent = 'DEFEATED IN BOSS ARENA';
@@ -469,6 +488,7 @@ async function startStageByIndex(idx) {
 
   clearWrongLetterFlash();
   els.menuOverlay.classList.add('hidden');
+  if (els.pauseOverlay) els.pauseOverlay.classList.add('hidden');
   els.clearOverlay.classList.add('hidden');
   els.gameoverOverlay.classList.add('hidden');
   els.bossHud.classList.add('hidden');
@@ -482,6 +502,7 @@ async function startStageByIndex(idx) {
 
 function handleRetry() {
   clearWrongLetterFlash();
+  if (els.pauseOverlay) els.pauseOverlay.classList.add('hidden');
   if (lastGameOverReason === 'boss') {
     lastGameOverReason = null;
     prevPhase = null;
@@ -496,14 +517,17 @@ function handleRetry() {
 }
 
 function openMenu() {
+  ++stageStartSeq;
   clearWrongLetterFlash();
   engine.stop();
   prevPhase = null;
   lastGameOverReason = null;
+  if (els.pauseOverlay) els.pauseOverlay.classList.add('hidden');
   els.hud.classList.add('hidden');
   els.bossHud.classList.add('hidden');
   els.sealPromptPanel.classList.add('hidden');
   els.sealTypeInput.blur();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   els.clearOverlay.classList.add('hidden');
   els.gameoverOverlay.classList.add('hidden');
   els.menuOverlay.classList.remove('hidden');
@@ -571,6 +595,35 @@ function renderMenu() {
 }
 
 // Wire buttons
+if (els.btnPause) {
+  els.btnPause.onclick = () => {
+    els.btnPause.blur();
+    engine.togglePause();
+  };
+}
+if (els.btnResume) {
+  els.btnResume.onclick = () => {
+    els.btnResume.blur();
+    engine.setPaused(false);
+  };
+}
+if (els.btnRestartPause) {
+  els.btnRestartPause.onclick = () => {
+    els.btnRestartPause.blur();
+    if (engine.phase === 'boss_fight') {
+      if (els.pauseOverlay) els.pauseOverlay.classList.add('hidden');
+      engine.retryBossArena();
+    } else {
+      startStageByIndex(currentStageIndex);
+    }
+  };
+}
+if (els.btnTitlePause) {
+  els.btnTitlePause.onclick = () => {
+    els.btnTitlePause.blur();
+    openMenu();
+  };
+}
 els.btnMenu.onclick = openMenu;
 els.btnJump.onclick = () => engine.triggerJump();
 els.btnShoot.onclick = () => engine.triggerShoot();
@@ -613,26 +666,38 @@ els.canvasWrap.addEventListener('pointerdown', () => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && els.menuOverlay.classList.contains('hidden')) {
+    e.preventDefault();
+    els.sealTypeInput.blur();
+    openMenu();
+    return;
+  }
   if (document.activeElement === els.sealTypeInput) {
-    if (e.code === 'Escape') {
-      els.sealTypeInput.blur();
-      openMenu();
-    }
     return;
   }
   if (engine.phase === 'boss_seal_prompt' && els.menuOverlay.classList.contains('hidden')) {
-    if (e.code === 'Escape') {
-      openMenu();
-      return;
-    }
     if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       els.sealTypeInput.focus();
       return;
     }
   }
-  if (e.code === 'Escape' && els.menuOverlay.classList.contains('hidden')) {
-    openMenu();
-  } else if (e.code === 'KeyR' && !els.gameoverOverlay.classList.contains('hidden')) {
+  if (
+    e.code === 'Space' &&
+    els.menuOverlay.classList.contains('hidden') &&
+    els.clearOverlay.classList.contains('hidden') &&
+    els.gameoverOverlay.classList.contains('hidden') &&
+    engine.phase !== 'boss_seal_prompt'
+  ) {
+    e.preventDefault();
+    if (!e.repeat) {
+      if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
+        document.activeElement.blur();
+      }
+      engine.togglePause();
+    }
+    return;
+  }
+  if (e.code === 'KeyR' && !els.gameoverOverlay.classList.contains('hidden')) {
     handleRetry();
   }
 });
