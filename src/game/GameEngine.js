@@ -720,7 +720,7 @@ export class GameEngine {
         mesh: m,
         laneOff: xOff,
         relY: yOff,
-        speedY: (this.world.theme === 'dragonfire-keep' ? 1.4 : this.world.theme === 'frost-citadel' ? -1.1 : 0.35) + (Math.random() - 0.5) * 0.4,
+        speedY: (this.world.theme === 'dragonfire-keep' ? 1.4 : this.world.theme === 'frost-citadel' ? -1.1 : this.world.theme === 'coral-sanctum' ? 0.95 : 0.35) + (Math.random() - 0.5) * 0.4,
         phase: Math.random() * Math.PI * 2,
       });
     }
@@ -862,7 +862,7 @@ export class GameEngine {
     if (idx > 0 && (idx === 1 || Math.random() < 0.48 + diff * 0.04)) {
       const trapType = this.world.trapType || 'sun_spikes';
       let tz = zMin + 2.6;
-      const isWide = trapType === 'arcane_beam' || trapType === 'ice_slider';
+      const isWide = trapType === 'arcane_beam' || trapType === 'ice_slider' || trapType === 'coral_whirlpool';
 
       if (isWide && pitSpec && tz >= pitSpec.zMin - 2.2 && tz <= pitSpec.zMax + 2.2) {
         tz = zMax - 1.6;
@@ -891,6 +891,8 @@ export class GameEngine {
           this.addArcaneBeamTrap(0, tz, 9.6, 1.15 + diff * 0.08);
         } else if (trapType === 'ice_slider') {
           this.addIceSliderTrap(tz, Math.random() * Math.PI * 2, 1.55 + diff * 0.12);
+        } else if (trapType === 'coral_whirlpool') {
+          this.addCoralWhirlpoolTrap(tz, Math.random() * Math.PI * 2, 1.45 + diff * 0.1);
         } else {
           this.addLavaGeyserTrap(tLane, tz, Math.random() * 3.4);
         }
@@ -1023,6 +1025,29 @@ export class GameEngine {
         spire.position.set(x, cy + 1.2, z);
         chunkGroup.add(spire);
         decorAnim.push({ mesh: spire, type: 'bob', speed: 0.9, amp: 0.35, baseY: cy + 1.2, phase: idx });
+      } else if (theme === 'coral-sanctum') {
+        const reef = new THREE.Group();
+        reef.position.set(x, cy - 1.4, z);
+        const shellMat = new THREE.MeshToonMaterial({ color: 0xb9e9f2, gradientMap: this.toonMap });
+        const coralMat = new THREE.MeshToonMaterial({ color: 0xff7a9e, gradientMap: this.toonMap });
+        const pearlMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(1.7, 1.45, 0.85),
+          toneMapped: false,
+        });
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(1.25, 6.8 + (idx % 3) * 1.4, 7), shellMat);
+        spire.position.y = 3.4;
+        reef.add(spire);
+        for (let b = -1; b <= 1; b += 2) {
+          const branch = new THREE.Mesh(new THREE.ConeGeometry(0.58, 3.6, 6), coralMat);
+          branch.position.set(b * 1.15, 2.2, 0.3);
+          branch.rotation.z = -b * 0.38;
+          reef.add(branch);
+        }
+        const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 10), pearlMat);
+        pearl.position.y = 7.6 + (idx % 3) * 0.6;
+        reef.add(pearl);
+        chunkGroup.add(reef);
+        decorAnim.push({ mesh: pearl, type: 'bob', speed: 1.5, amp: 0.42, baseY: pearl.position.y, phase: idx });
       } else {
         const tower = new THREE.Group();
         tower.position.set(x, cy - 1.2, z);
@@ -1330,6 +1355,78 @@ export class GameEngine {
       speed,
       curLane: 0,
       frostCooldown: 0,
+    });
+  }
+
+  addCoralWhirlpoolTrap(z, phase, speed) {
+    const x = pathCenterX(z);
+    const y = pathSurfaceY(z) + 0.08;
+    const yaw = Math.atan2(-pathSlopeX(z), -1);
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    group.rotation.y = yaw;
+
+    const trackMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.28, 1.55, 1.48),
+      transparent: true,
+      opacity: 0.72,
+      toneMapped: false,
+    });
+    const track = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.08, 0.62), trackMat);
+    track.position.y = 0.02;
+    group.add(track);
+
+    const spinner = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.75, 0.55, 0.78),
+      toneMapped: false,
+    });
+    const aquaRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.35, 1.75, 1.65),
+      toneMapped: false,
+    });
+    const pearlMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.85, 1.55, 0.9),
+      toneMapped: false,
+    });
+
+    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.14, 8, 22), ringMat);
+    outerRing.rotation.x = Math.PI / 2;
+    outerRing.position.y = 0.52;
+    spinner.add(outerRing);
+
+    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.1, 8, 18), aquaRingMat);
+    innerRing.rotation.x = Math.PI / 2;
+    innerRing.position.y = 0.66;
+    spinner.add(innerRing);
+
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), pearlMat);
+    core.position.y = 0.78;
+    spinner.add(core);
+
+    const finGeo = new THREE.ConeGeometry(0.18, 0.68, 5);
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      const fin = new THREE.Mesh(finGeo, ringMat);
+      fin.position.set(Math.cos(a) * 1.12, 0.56, Math.sin(a) * 1.12);
+      fin.rotation.z = -Math.PI / 2;
+      fin.rotation.y = -a;
+      spinner.add(fin);
+    }
+
+    group.add(spinner);
+    this.stageGroup.add(group);
+    this.traps.push({
+      type: 'coral_whirlpool',
+      group,
+      spinner,
+      x,
+      y,
+      z,
+      phase,
+      speed,
+      curLane: 0,
+      bubbleCooldown: 0,
     });
   }
 
@@ -2342,6 +2439,26 @@ export class GameEngine {
         ) {
           this.damagePlayer(15, 'Hit Ice Crusher');
           this.playerVel.y = 6.0;
+        }
+      } else if (t.type === 'coral_whirlpool') {
+        t.curLane = Math.sin(this.elapsed * t.speed + t.phase) * 5.0;
+        t.spinner.position.x = t.curLane;
+        t.spinner.rotation.y += dt * 5.2;
+        t.bubbleCooldown -= dt;
+        if (t.bubbleCooldown <= 0 && Math.abs(t.z - this.playerPos.z) < 28) {
+          t.bubbleCooldown = 0.28;
+          const pPos = new THREE.Vector3();
+          t.spinner.getWorldPosition(pPos);
+          pPos.y += 0.45;
+          this.spawnBurst(pPos, 0x38d9c0, 3);
+        }
+        if (
+          Math.abs(this.playerLaneX - t.curLane) < 1.12 &&
+          Math.abs(this.playerPos.z - t.z) < 1.05 &&
+          this.playerPos.y < t.y + 1.25
+        ) {
+          this.damagePlayer(15, 'Hit Tidal Whirlpool');
+          this.playerVel.y = 6.2;
         }
       } else if (t.type === 'lava_geyser') {
         const cycle = (this.elapsed + t.phase) % 3.4;
@@ -3440,7 +3557,9 @@ export class GameEngine {
     }
     if (shape === 'pentagon') return makeRegPoly(originX, originZ + 0.6, 5, 10.2, Math.PI / 2);
     if (shape === 'hexagon') return makeRegPoly(originX, originZ + 0.6, 6, 10.2, Math.PI / 6);
+    if (shape === 'heptagon') return makeRegPoly(originX, originZ + 0.6, 7, 10.2, Math.PI / 2);
     if (shape === 'octagon') return makeRegPoly(originX, originZ + 0.6, 8, 10.2, Math.PI / 8);
+    if (shape === 'nonagon') return makeRegPoly(originX, originZ + 0.6, 9, 10.2, Math.PI / 2);
     if (shape === 'star_concave') {
       const pts = [];
       const cz = originZ + 0.8;

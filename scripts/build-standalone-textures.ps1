@@ -52,7 +52,8 @@ $worldMap = @(
   @{ Num = 2; Id = 'triangles' },
   @{ Num = 3; Id = 'polygons' },
   @{ Num = 4; Id = 'solids' },
-  @{ Num = 5; Id = 'finale' }
+  @{ Num = 5; Id = 'finale' },
+  @{ Num = 6; Id = 'polygon_names' }
 )
 
 foreach ($w in $worldMap) {
