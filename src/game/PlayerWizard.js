@@ -1867,6 +1867,7 @@ export function createPlayerWizard(THREE, RoundedBoxGeometry, toonMap) {
     root,
     body,
     headGroup,
+    hatGroup,
     hatTip,
     mantleGroup,
     leftLeg,
@@ -1898,15 +1899,42 @@ export function createPlayerWizard(THREE, RoundedBoxGeometry, toonMap) {
 // ---------------------------------------------------------------------------
 export function resetPlayerWizardPose(rig) {
   if (!rig) return;
+  rig.root.scale.setScalar(0.72);
   rig.body.position.set(0, 0, 0);
   rig.body.rotation.set(0, 0, 0);
+  rig.body.scale.set(1, 1, 1);
+  rig.headGroup.position.set(0, 1.54, 0);
   rig.headGroup.rotation.set(0, 0, 0);
+  if (rig.hatGroup) {
+    rig.hatGroup.position.set(0, 0.10, 0.01);
+    rig.hatGroup.rotation.set(0.11, 0, 0.07);
+  }
   rig.hatTip.rotation.set(0, 0, 0);
   rig.mantleGroup.rotation.set(0, 0, 0);
   rig.leftLeg.rotation.set(0, 0, 0);
   rig.rightLeg.rotation.set(0, 0, 0);
   rig.leftArm.rotation.set(0, 0, 0);
   rig.rightArm.rotation.set(0, 0, 0);
+  rig.staffGroup.position.set(0.26, -0.34, -0.12);
+  rig.staffGroup.rotation.set(-0.08, 0.0, -0.05);
+  rig.staffCrystal.scale.set(0.72, 1.85, 0.72);
+  rig.staffHalo.scale.setScalar(1.0);
+  rig.magicOrbGroup.scale.setScalar(1.0);
+  rig.magicOrbGroup.visible = true;
+  if (rig.beltProps) {
+    rig.beltProps.satchel.rotation.set(0.10, -0.52, 0.12);
+    rig.beltProps.cyanPotion.rotation.set(0, 0, -0.12);
+    rig.beltProps.purplePotion.rotation.set(0, 0, 0.05);
+    rig.beltProps.lantern.rotation.set(0, 0, 0);
+    rig.beltProps.grimoire.rotation.set(0.10, 0.32, 0.40);
+    if (rig.beltProps.lanternFlame && rig.beltProps.lanternFlame.material) {
+      rig.beltProps.lanternFlame.material.color.setRGB(1.48, 1.04, 0.24);
+    }
+  }
+  if (rig.shadow) {
+    rig.shadow.scale.setScalar(1.0);
+    if (rig.shadow.material) rig.shadow.material.opacity = 0.36;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2074,5 +2102,60 @@ export function animatePlayerWizard(rig, mode, state, dt) {
     rig.rightArm.rotation.x = -1.58;
     rig.rightArm.rotation.z = 0.22;
     updateArcaneAndProps(rig, elapsed, dt, { strideFreq: 14, energyBoost: 1.25, airLift: 0.4 });
+    return;
+  }
+
+  if (mode === 'death') {
+    const t = state.t || 0;
+    const smooth = (a, b, x) => {
+      const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
+      return u * u * (3 - 2 * u);
+    };
+    const jolt = Math.sin(Math.min(1, t / 0.34) * Math.PI);
+    const fall = smooth(0.28, 0.92, t);
+    const bounce = t > 0.90 && t < 1.22 ? Math.sin(((t - 0.90) / 0.32) * Math.PI) * 0.055 : 0;
+
+    rig.body.rotation.y = smooth(0.0, 0.85, t) * 0.58;
+    rig.body.rotation.x = -0.36 * jolt * (1 - fall) + fall * 1.26 - bounce * 0.8;
+    rig.body.rotation.z = 0.24 * fall;
+    rig.body.position.y = 0.14 * jolt * (1 - fall) - 0.32 * fall + bounce;
+
+    rig.headGroup.rotation.x = -0.42 * jolt * (1 - fall) + 0.22 * fall;
+    rig.headGroup.rotation.z = -0.25 * fall;
+    if (rig.hatGroup) {
+      rig.hatGroup.position.y = 0.10 + 0.14 * jolt * (1 - fall) + 0.02 * fall;
+      rig.hatGroup.rotation.set(0.11 + 0.32 * fall, 0, 0.07 + 0.28 * fall);
+    }
+    rig.hatTip.rotation.x = -0.35 * jolt + 0.45 * fall;
+    rig.hatTip.rotation.z = -0.22 * fall;
+    rig.mantleGroup.rotation.x = -0.38 * jolt * (1 - fall) + 0.18 * fall;
+
+    rig.leftLeg.rotation.x = -0.78 * fall + 0.25 * jolt * (1 - fall);
+    rig.rightLeg.rotation.x = -0.48 * fall - 0.20 * jolt * (1 - fall);
+
+    rig.leftArm.rotation.x = -0.85 * jolt * (1 - fall) - 1.15 * fall;
+    rig.leftArm.rotation.z = -0.72 * jolt * (1 - fall) - 0.55 * fall;
+    rig.rightArm.rotation.x = -0.75 * jolt * (1 - fall) - 0.95 * fall;
+    rig.rightArm.rotation.z = 0.68 * jolt * (1 - fall) + 0.82 * fall;
+    rig.staffGroup.rotation.set(-0.08 + 0.35 * fall, 0, -0.05 + 0.55 * fall);
+
+    const fade = Math.max(0, 1 - smooth(0.08, 0.78, t));
+    const flare = 1 + jolt * 0.55;
+    const orbScale = Math.max(0.001, fade * flare);
+    rig.magicOrbGroup.scale.setScalar(orbScale);
+    rig.magicOrbGroup.visible = fade > 0.01;
+    rig.swirlCyan1.rotation.z += dt * 9 * fade;
+    rig.swirlGold1.rotation.z -= dt * 11 * fade;
+
+    const crysFade = 0.25 + 0.75 * fade;
+    rig.staffCrystal.scale.set(0.72 * crysFade, 1.85 * crysFade, 0.72 * crysFade);
+    rig.staffCrystal.rotation.y += dt * (2.6 + 10 * fade);
+    rig.staffHalo.scale.setScalar(Math.max(0.01, fade));
+    rig.staffHalo.rotation.z += dt * 8 * fade;
+
+    if (rig.beltProps && rig.beltProps.lanternFlame && rig.beltProps.lanternFlame.material) {
+      const ember = 0.25 + 0.75 * fade;
+      rig.beltProps.lanternFlame.material.color.setRGB(1.48 * ember, 0.85 * ember, 0.20 * ember);
+    }
   }
 }

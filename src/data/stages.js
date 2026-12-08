@@ -713,9 +713,9 @@ export const STAGES = [
     id: '6.1',
     worldId: 'polygon_names',
     target: 'quadrilateral',
-    figure: './assets/figures/F26-regular-quadrilateral.png',
+    figure: './assets/figures/F26-quadrilateral.png',
     bait: ['P', 'N', 'H', 'O', 'S', 'X'],
-    note: 'A quadrilateral is a polygon with 4 sides — this seal shows a regular quadrilateral (square).',
+    note: 'A quadrilateral is any polygon with 4 sides and 4 vertices — its sides and angles do not need to be equal!',
     difficulty: 4,
     boss: {
       name: 'Four-Crest Reef Colossus',
