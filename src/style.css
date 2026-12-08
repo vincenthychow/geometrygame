@@ -300,6 +300,11 @@ html, body, #app, #canvas-wrap {
   transform: translateY(-1px);
 }
 
+.hud-btn.muted {
+  opacity: 0.55;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
 /* Status Panel (Top Left) */
 #status-panel {
   position: absolute;

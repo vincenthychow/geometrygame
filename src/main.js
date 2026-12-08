@@ -51,6 +51,7 @@ const els = {
   enemyLevelBadge: document.getElementById('enemy-level-badge'),
   toast: document.getElementById('feedback-toast'),
 
+  btnBgm: document.getElementById('btn-bgm'),
   btnPause: document.getElementById('btn-pause'),
   btnMenu: document.getElementById('btn-menu'),
   btnJump: document.getElementById('btn-jump'),
@@ -596,6 +597,14 @@ function renderMenu() {
 }
 
 // Wire buttons
+if (els.btnBgm) {
+  els.btnBgm.onclick = () => {
+    els.btnBgm.blur();
+    const muted = engine.toggleMusic();
+    els.btnBgm.textContent = muted ? '♪ Muted' : '♪ Music';
+    els.btnBgm.classList.toggle('muted', muted);
+  };
+}
 if (els.btnPause) {
   els.btnPause.onclick = () => {
     els.btnPause.blur();

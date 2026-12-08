@@ -196,6 +196,10 @@ export class GameEngine {
     this.active = false;
     this.paused = false;
     this.phase = 'runner';
+    this.dying = false;
+    this.deathTimer = 0;
+    this.deathSpiritBurstDone = false;
+    this.pendingGameOver = null;
     this.celebrating = false;
     this.celebrationTimer = 0;
     this.celebrationBurstDone = false;
@@ -378,6 +382,7 @@ export class GameEngine {
       this.keys = {};
       this.pointerShooting = false;
     }
+    sfx.setBgmPaused(this.paused);
     if (this.cb && this.cb.onPauseChange) {
       this.cb.onPauseChange(this.paused);
     }
@@ -389,6 +394,18 @@ export class GameEngine {
       return false;
     }
     return this.setPaused(!this.paused);
+  }
+
+  toggleMusic() {
+    return sfx.toggleBgmMute();
+  }
+
+  isMusicMuted() {
+    return sfx.isBgmMuted();
+  }
+
+  getBgmTrack() {
+    return sfx.bgmTrack;
   }
 
   triggerJump() {
@@ -545,6 +562,10 @@ export class GameEngine {
     this.elapsed = 0;
     this.screenShake = 0;
     this.phase = 'runner';
+    this.dying = false;
+    this.deathTimer = 0;
+    this.deathSpiritBurstDone = false;
+    this.pendingGameOver = null;
     this.celebrating = false;
     this.celebrationTimer = 0;
     this.celebrationBurstDone = false;
@@ -635,6 +656,7 @@ export class GameEngine {
 
     this.active = true;
     this.setPaused(false);
+    sfx.playBgm('level');
     this.emitHud();
   }
 
@@ -642,7 +664,12 @@ export class GameEngine {
     this.setPaused(false);
     this.active = false;
     this.phase = 'runner';
+    this.dying = false;
+    this.deathTimer = 0;
+    this.deathSpiritBurstDone = false;
+    this.pendingGameOver = null;
     this.celebrating = false;
+    sfx.stopBgm(0.2);
     this.pendingClearPayload = null;
     this.boss = null;
     this.bossArenaGroup = null;
@@ -1845,9 +1872,168 @@ export class GameEngine {
     if (this.hp <= 0) {
       const wasBoss = this.phase === 'boss_fight';
       const bossName = this.stage && this.stage.boss ? this.stage.boss.name : '';
-      this.active = false;
-      this.pointerShooting = false;
-      this.cb.onGameOver(wasBoss ? 'boss' : 'hp', bossName);
+      this.startDeathSequence(wasBoss ? 'boss' : 'hp', bossName);
+    }
+  }
+
+  startDeathSequence(reason, bossName = '') {
+    if (this.dying) return;
+    this.active = false;
+    this.setPaused(false);
+    this.dying = true;
+    this.deathTimer = 0;
+    this.deathSpiritBurstDone = false;
+    this.pendingGameOver = { reason, bossName };
+    this.invulnTimer = 0;
+    if (this.player) this.player.visible = true;
+    this.pointerShooting = false;
+    this.keys = {};
+    this.screenShake = Math.max(this.screenShake, 0.85);
+    sfx.stopBgm(0.25);
+    sfx.defeat();
+
+    // Clear active hazards & projectiles so stray shots don't clutter the death shot
+    for (const b of this.playerBolts) this.stageGroup.remove(b.mesh);
+    this.playerBolts = [];
+    for (const b of this.enemyBolts) this.stageGroup.remove(b.mesh);
+    this.enemyBolts = [];
+    for (const sw of this.shockwaves) this.stageGroup.remove(sw.mesh);
+    this.shockwaves = [];
+    for (const lp of this.lobProjectiles) {
+      this.stageGroup.remove(lp.mesh);
+      this.stageGroup.remove(lp.warnRing);
+    }
+    this.lobProjectiles = [];
+    for (const eb of this.bossBolts) this.stageGroup.remove(eb.mesh);
+    this.bossBolts = [];
+    for (const aoe of this.bossAoeZones) this.stageGroup.remove(aoe.group);
+    this.bossAoeZones = [];
+
+    // Dramatic initial arcane barrier shatter burst
+    const chest = this.playerPos.clone().add(new THREE.Vector3(0, 0.95, 0));
+    this.spawnBurst(chest, 0xff3b5c, 22);
+    this.spawnBurst(chest, 0x66f0ff, 16);
+    this.spawnBurst(chest, 0xffd166, 10);
+    this.spawnCelebrationRing(this.playerPos.clone().add(new THREE.Vector3(0, 0.14, 0)), 0xff3b5c, 5.8, false);
+    this.spawnCelebrationRing(chest, 0x66f0ff, 4.2, true);
+  }
+
+  updateDeathAnimation(dt) {
+    const DEATH_DURATION = 1.45;
+    this.deathTimer += dt;
+    this.elapsed += dt;
+    const t = this.deathTimer;
+    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 1.9);
+
+    let groundY = 0.08;
+    if (this.phase === 'runner') {
+      groundY = pathSurfaceY(this.playerPos.z) + 0.08;
+      if (this.playerPos.y > groundY) {
+        this.playerVel.y += GRAVITY * dt;
+        this.playerPos.y = Math.max(groundY, this.playerPos.y + this.playerVel.y * dt);
+      } else {
+        this.playerPos.y = groundY;
+        this.playerVel.y = 0;
+      }
+    } else {
+      this.playerPos.y = groundY;
+    }
+
+    if (this.player) {
+      this.player.visible = true;
+      this.player.position.copy(this.playerPos);
+    }
+    animatePlayerWizard(this.playerRig, 'death', { t, elapsed: this.elapsed }, dt);
+
+    if (this.playerShadow) {
+      this.playerShadow.visible = true;
+      this.playerShadow.position.set(
+        this.playerPos.x,
+        this.phase === 'runner' ? groundY + 0.04 : 0.11,
+        this.playerPos.z
+      );
+      this.playerShadow.scale.setScalar(1.0 + Math.min(1, t / 0.9) * 0.28);
+    }
+
+    // Impact ring & upward-floating dissipating rune wisps when wizard hits the floor
+    if (t >= 0.88 && !this.deathSpiritBurstDone) {
+      this.deathSpiritBurstDone = true;
+      this.spawnCelebrationRing(this.playerPos.clone().add(new THREE.Vector3(0, 0.12, 0)), 0xff758f, 3.6, false);
+      const wispColors = [0x66f0ff, 0xffd166, 0xd6b8ff];
+      const wispGeo = new THREE.OctahedronGeometry(0.14, 0);
+      for (let i = 0; i < 14; i++) {
+        const mat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(wispColors[i % wispColors.length]).multiplyScalar(1.55),
+          toneMapped: false,
+        });
+        const m = new THREE.Mesh(wispGeo, mat);
+        m.position.set(
+          this.playerPos.x + (Math.random() - 0.5) * 0.9,
+          this.playerPos.y + 0.35 + Math.random() * 0.25,
+          this.playerPos.z + (Math.random() - 0.5) * 0.9
+        );
+        this.stageGroup.add(m);
+        this.particles.push({
+          mesh: m,
+          vel: new THREE.Vector3(
+            (Math.random() - 0.5) * 1.6,
+            2.2 + Math.random() * 2.4,
+            (Math.random() - 0.5) * 1.6
+          ),
+          life: 0.75 + Math.random() * 0.35,
+          noGravity: true,
+        });
+      }
+    }
+
+    const shakeX = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
+    const shakeY = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
+
+    if (this.phase === 'runner') {
+      for (const chunk of this.chunks) {
+        for (const d of chunk.decorAnim) {
+          if (d.type === 'spin') {
+            d.mesh.rotation.y += dt * d.speed;
+            d.mesh.position.y = d.baseY + Math.sin(this.elapsed * 1.5 + d.phase) * 0.3;
+          } else if (d.type === 'bob') {
+            d.mesh.position.y = d.baseY + Math.sin(this.elapsed * d.speed + d.phase) * d.amp;
+          }
+        }
+      }
+      const camZ = this.playerPos.z + 7.4;
+      const surfCam = pathSurfaceY(camZ);
+      this.camera.position.lerp(
+        new THREE.Vector3(
+          pathCenterX(camZ) + this.playerLaneX * 0.65 + shakeX,
+          surfCam + 4.1 + shakeY,
+          camZ
+        ),
+        Math.min(1, dt * 3.8)
+      );
+      this.camera.lookAt(this.playerPos.x, this.playerPos.y + 0.55, this.playerPos.z - 1.2);
+    } else {
+      if (this.boss) {
+        this.boss.y = 2.35 + Math.sin(this.elapsed * 2.4) * 0.22;
+        this.boss.mesh.position.set(this.boss.x, this.boss.y, this.boss.z);
+        this.boss.mesh.quaternion.copy(this.camera.quaternion);
+        this.boss.spriteMat.color.set(0xffffff);
+      }
+      this.camera.position.lerp(
+        new THREE.Vector3(this.playerPos.x * 0.35 + shakeX, 19.2 + shakeY, 17.8),
+        Math.min(1, dt * 3.2)
+      );
+      this.camera.lookAt(this.playerPos.x * 0.25, 0.5, 1.5);
+    }
+
+    this.updateSharedEffects(dt);
+
+    if (t >= DEATH_DURATION) {
+      this.dying = false;
+      const payload = this.pendingGameOver;
+      this.pendingGameOver = null;
+      if (payload) {
+        this.cb.onGameOver(payload.reason, payload.bossName);
+      }
     }
   }
 
@@ -1910,6 +2096,7 @@ export class GameEngine {
       hintsUsed: this.hintsUsed,
       enemyLevel: this.enemyLevel,
     };
+    sfx.stopBgm(0.35);
     sfx.clear();
 
     // Dissolve remaining enemies into celebratory sparkles
@@ -2255,6 +2442,7 @@ export class GameEngine {
     // Pit fall check
     if (this.playerPos.y < pathSurfaceY(this.playerPos.z) - 6.0) {
       this.active = false;
+      sfx.stopBgm(0.25);
       sfx.fall();
       this.cb.onGameOver('pit');
       return;
@@ -2385,6 +2573,7 @@ export class GameEngine {
           const dist = Math.hypot(this.playerPos.x - t.x, this.playerPos.z - t.z);
           if (dist < 1.35 && this.playerPos.y < t.y + 1.05) {
             this.damagePlayer(15, 'Hit Sun-Dial Spikes');
+            if (!this.active) return;
             this.playerVel.y = 6.8;
           }
         }
@@ -2401,6 +2590,7 @@ export class GameEngine {
           this.playerPos.y < t.y + 0.92
         ) {
           this.damagePlayer(15, 'Hit Briar Vine');
+          if (!this.active) return;
           this.playerVel.y = 5.5;
         }
       } else if (t.type === 'arcane_beam') {
@@ -2420,6 +2610,7 @@ export class GameEngine {
           this.playerPos.y > t.y - 0.85
         ) {
           this.damagePlayer(15, 'Hit Arcane Beam');
+          if (!this.active) return;
         }
       } else if (t.type === 'ice_slider') {
         t.curLane = Math.sin(this.elapsed * t.speed + t.phase) * 5.0;
@@ -2438,6 +2629,7 @@ export class GameEngine {
           this.playerPos.y < t.y + 1.35
         ) {
           this.damagePlayer(15, 'Hit Ice Crusher');
+          if (!this.active) return;
           this.playerVel.y = 6.0;
         }
       } else if (t.type === 'coral_whirlpool') {
@@ -2458,6 +2650,7 @@ export class GameEngine {
           this.playerPos.y < t.y + 1.25
         ) {
           this.damagePlayer(15, 'Hit Tidal Whirlpool');
+          if (!this.active) return;
           this.playerVel.y = 6.2;
         }
       } else if (t.type === 'lava_geyser') {
@@ -2480,6 +2673,7 @@ export class GameEngine {
           const dist = Math.hypot(this.playerPos.x - t.x, this.playerPos.z - t.z);
           if (dist < 1.35 && this.playerPos.y < t.y + 4.4) {
             this.damagePlayer(15, 'Hit Lava Geyser');
+            if (!this.active) return;
           }
         }
       }
@@ -2667,6 +2861,7 @@ export class GameEngine {
         Math.abs((this.playerPos.y - surfY) - en.relY) < 1.25
       ) {
         this.damagePlayer(10, `Touched ${en.cfg.name}`);
+        if (!this.active) return;
       }
     }
 
@@ -2744,6 +2939,7 @@ export class GameEngine {
         Math.abs(b.relY - playerRelY) < 0.9
       ) {
         this.damagePlayer(10, 'Hit by Enemy Magic');
+        if (!this.active) return;
         this.stageGroup.remove(b.mesh);
         this.enemyBolts.splice(i, 1);
         continue;
@@ -2766,6 +2962,7 @@ export class GameEngine {
         if (Math.abs(dist - sw.radius) < 0.55 && this.playerPos.y < surfaceY + 0.95) {
           sw.hitPlayer = true;
           this.damagePlayer(12, 'Hit Bell Shockwave');
+          if (!this.active) return;
         }
       }
       if (sw.radius >= sw.maxRadius) {
@@ -2795,6 +2992,7 @@ export class GameEngine {
           this.playerPos.y < pathSurfaceY(lp.targetZ) + 1.25
         ) {
           this.damagePlayer(10, 'Hit Thorn Seed');
+          if (!this.active) return;
         }
         this.stageGroup.remove(lp.mesh);
         this.stageGroup.remove(lp.warnRing);
@@ -2862,8 +3060,7 @@ export class GameEngine {
           this.cb.onToast(`Wrong letter "${d.char}"! -10 HP & Enemies Lv. ${this.enemyLevel}!`, 'bad');
           this.emitHud();
           if (this.hp <= 0) {
-            this.active = false;
-            this.cb.onGameOver('hp');
+            this.startDeathSequence('hp');
             return;
           }
         }
@@ -2922,6 +3119,7 @@ export class GameEngine {
     this.bossTransitionTimer = 0;
     this.pointerShooting = false;
     this.keys = {};
+    sfx.stopBgm(0.45);
     sfx.bossPortal();
 
     // Dissolve remaining runner enemies & hazards into magical sparkles
@@ -3083,6 +3281,7 @@ export class GameEngine {
     this.spawnCelebrationFireworks(new THREE.Vector3(0, 2.4, BOSS_BASE_Z), 24);
     this.spawnCelebrationRing(new THREE.Vector3(0, 0.16, BOSS_BASE_Z), this.world.glowColor, 6.5, false);
 
+    sfx.playBgm('boss');
     this.emitHud();
   }
 
@@ -3091,6 +3290,10 @@ export class GameEngine {
     this.hp = MAX_HP;
     this.collectedMask = this.requiredTiles.map(() => true);
     this.active = true;
+    this.dying = false;
+    this.deathTimer = 0;
+    this.deathSpiritBurstDone = false;
+    this.pendingGameOver = null;
     this.celebrating = false;
     this.pendingClearPayload = null;
     this.screenShake = 0;
@@ -4120,6 +4323,7 @@ export class GameEngine {
     this.phase = 'boss_seal_prompt';
     this.keys = {};
     this.pointerShooting = false;
+    sfx.setBgmDucked(true);
     sfx.bossStagger();
 
     // Clear all active boss projectiles, AOEs, player bolts, and carriers
@@ -4220,6 +4424,7 @@ export class GameEngine {
       enemyLevel: this.enemyLevel,
     };
 
+    sfx.stopBgm(0.35);
     sfx.bossSeal();
     setTimeout(() => sfx.clear(), 550);
 
@@ -4324,7 +4529,9 @@ export class GameEngine {
     requestAnimationFrame(() => this.animate());
     const dt = Math.min(0.05, this.clock.getDelta());
     if (!this.paused) {
-      if (this.phase === 'runner') {
+      if (this.dying) {
+        this.updateDeathAnimation(dt);
+      } else if (this.phase === 'runner') {
         if (this.active) this.update(dt);
         else if (this.celebrating) this.updateCelebration(dt);
       } else if (this.phase === 'boss_transition') {
