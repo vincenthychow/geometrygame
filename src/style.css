@@ -151,8 +151,15 @@ html, body, #app, #canvas-wrap {
   padding: 9px 15px;
   box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 40%, transparent), var(--shadow);
   pointer-events: auto;
-  max-width: min(96vw, 1000px);
+  max-width: min(96vw, 1080px);
   transition: background 0.25s ease, border-color 0.25s ease, border-radius 0.25s ease;
+}
+
+#top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .stage-badge-row {
@@ -197,6 +204,7 @@ html, body, #app, #canvas-wrap {
   padding-right: 12px;
   border-right: 1.5px solid rgba(255, 255, 255, 0.18);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 #world-pill {
@@ -217,8 +225,7 @@ html, body, #app, #canvas-wrap {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 #word-slots {
@@ -706,6 +713,53 @@ html, body, #app, #canvas-wrap {
   border-color: #FF6B35;
 }
 
+/* 6. Sunken Coral Sanctum (Polygon Names) — Deep Sapphire, Bioluminescent Coral & Pearl Gold */
+[data-world-theme="coral-sanctum"] #top-bar,
+[data-world-theme="coral-sanctum"] #seal-card {
+  background: linear-gradient(155deg, rgba(8, 34, 68, 0.93), rgba(16, 76, 108, 0.86));
+  border: 2.5px solid #38D9C0;
+  border-radius: 16px;
+  box-shadow: inset 0 0 18px rgba(56, 217, 192, 0.2), 0 0 28px rgba(255, 107, 139, 0.34), var(--shadow);
+}
+[data-world-theme="coral-sanctum"] .card-ornament {
+  background: linear-gradient(135deg, #FFD88A, #FF6B8B);
+  clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+  width: 12px;
+  height: 12px;
+}
+[data-world-theme="coral-sanctum"] #stage-num,
+[data-world-theme="coral-sanctum"] .seal-card-header {
+  font-family: 'Cinzel', Georgia, serif;
+}
+[data-world-theme="coral-sanctum"] .realm-crest { color: #FFD88A; }
+[data-world-theme="coral-sanctum"] #world-pill { color: #7DF5E5; }
+[data-world-theme="coral-sanctum"] .seal-frame-bezel {
+  background: linear-gradient(135deg, #38D9C0, #FF6B8B);
+  border-radius: 12px;
+}
+[data-world-theme="coral-sanctum"] .word-slot {
+  background: rgba(56, 217, 192, 0.13);
+  border-color: rgba(125, 245, 229, 0.45);
+}
+[data-world-theme="coral-sanctum"] .word-slot.filled {
+  background: #F4FEFF;
+  border-color: #FFD88A;
+  color: #0D3559;
+  box-shadow: 0 0 12px rgba(56, 217, 192, 0.6);
+}
+[data-world-theme="coral-sanctum"] .word-slot.given {
+  background: rgba(255, 107, 139, 0.24);
+  border-color: #FF8FAB;
+  color: #FFD88A;
+}
+[data-world-theme="coral-sanctum"] #seal-meter-fill {
+  background: linear-gradient(90deg, #1484B8, #38D9C0, #FF6B8B);
+}
+[data-world-theme="coral-sanctum"] .clear-card {
+  background: linear-gradient(160deg, rgba(8, 34, 68, 0.95), rgba(18, 72, 104, 0.92));
+  border-color: #38D9C0;
+}
+
 /* Bottom Action Controls */
 #bottom-controls {
   position: absolute;
@@ -859,7 +913,7 @@ kbd {
 .menu-shell {
   position: relative;
   z-index: 2;
-  max-width: 1120px;
+  max-width: 1220px;
   margin: 0 auto;
   min-height: calc(100vh - 44px);
   display: flex;
@@ -944,11 +998,17 @@ kbd {
 /* World Portal Cards */
 .world-portals {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 9px;
 }
 
-@media (max-width: 920px) {
+@media (max-width: 1120px) {
+  .world-portals {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
   .world-portals {
     grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   }
@@ -1445,6 +1505,11 @@ kbd {
 [data-world-theme="dragonfire-keep"] #seal-prompt-panel {
   border-color: #FF6B35;
   background: linear-gradient(155deg, rgba(32, 10, 16, 0.95), rgba(74, 22, 28, 0.9));
+}
+[data-world-theme="coral-sanctum"] #boss-hud,
+[data-world-theme="coral-sanctum"] #seal-prompt-panel {
+  border-color: #38D9C0;
+  background: linear-gradient(155deg, rgba(8, 34, 68, 0.94), rgba(16, 76, 108, 0.89));
 }
 
 #seal-prompt-panel {

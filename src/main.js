@@ -14,6 +14,7 @@ const WORLD_CRESTS = {
   'starlight-spire': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15.5 4.5a7.5 7.5 0 1 0 4 13.8A6.2 6.2 0 0 1 15.5 4.5z" fill="currentColor" fill-opacity="0.45"/><polygon points="17.5,3 18.4,5.4 21,6.2 18.4,7 17.5,9.4 16.6,7 14,6.2 16.6,5.4" fill="currentColor" stroke="none"/></svg>`,
   'frost-citadel': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="12" y1="2" x2="12" y2="22"/><line x1="3.3" y1="7" x2="20.7" y2="17"/><line x1="20.7" y1="7" x2="3.3" y2="17"/><polyline points="9.5,4.5 12,7 14.5,4.5"/><polyline points="9.5,19.5 12,17 14.5,19.5"/></svg>`,
   'dragonfire-keep': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12.5 2.5C14.5 6 18.5 8.2 18.5 13.2a6.5 6.5 0 1 1-13 0c0-2.6 1.4-4.7 3.1-6.2-.1 2 .8 3.2 2 3.7-.3-2.5.4-5.4 1.9-8.2z" fill="currentColor" fill-opacity="0.4"/></svg>`,
+  'coral-sanctum': `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><polygon points="12,2.2 19.8,6.8 19.8,16.2 12,21 4.2,16.2 4.2,6.8" fill="currentColor" fill-opacity="0.28"/><circle cx="12" cy="11.6" r="3.4" fill="currentColor"/></svg>`,
 };
 
 const els = {
